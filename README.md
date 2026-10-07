@@ -6,9 +6,9 @@ Fixed batching admits a group of requests and waits for the whole group to finis
 
 ## Design
 
-The CPU runtime processes fixed batches through the executor interface. The CUDA library supplies embedding, RMS normalization, rotary position encoding, residual addition, gated activation, KV-cache writes, and causal attention for the Llama 3.2 1B dimensions.
+The C++20/CUDA engine loads the BF16 Llama 3.2 1B Instruct checkpoint and uses cuBLAS for matrix projections. It implements `prefill`, `decode_step`, and `release` for the runtime's executor interface.
 
-The GPU operations use BF16 tensors and fixed cache slots. The library exposes the operations separately so model execution can combine them with matrix projections.
+Model weights stay in GPU memory. A fixed key/value cache reserves 1 GiB for up to 16 active requests with 2,048 tokens each. The engine supports prompts of up to 512 tokens and returns greedy token choices and logits.
 
 ## GPU build
 
@@ -21,6 +21,16 @@ cmake --build build --parallel
 ```
 
 For development on an A100, configure with `-DCMAKE_CUDA_ARCHITECTURES=80` instead. Vista is the target for final measurements.
+
+## Engine check
+
+Keep model weights outside the repository. Use the selected Llama 3.2 1B Instruct BF16 checkpoint with `config.json`, `generation_config.json`, and `model.safetensors` in the model directory.
+
+```sh
+./build/engine_contract --model /path/to/llama-1b --contracts
+```
+
+This smoke check compares isolated and batched requests, reordered IDs, reused cache slots, and the 16-request capacity. It requires a CUDA GPU and model weights. CPU tests do not establish GPU correctness.
 
 ## CPU tests
 
