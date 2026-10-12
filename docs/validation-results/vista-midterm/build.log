@@ -1,0 +1,12 @@
+[ 13%] Built target inference_runtime
+[ 33%] Built target inference_engine
+[ 40%] Linking CXX executable runtime_test
+[ 46%] Linking CXX executable queue_test
+[ 66%] Linking CXX executable inference
+[ 66%] Linking CXX executable engine_contract
+[ 66%] Linking CUDA executable kernel_contract
+[ 80%] Built target runtime_test
+[ 80%] Built target queue_test
+[ 93%] Built target engine_contract
+[ 93%] Built target inference
+[100%] Built target kernel_contract
