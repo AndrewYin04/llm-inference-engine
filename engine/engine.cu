@@ -117,7 +117,7 @@ struct ModelFile
         const auto& rope = config.at("rope_scaling");
         require(rope.value("rope_type", rope.value("type", std::string())) == "llama3",
                 "expected Llama 3 RoPE scaling");
-        require(rope.at("factor").get<double>() == 32.0 && rope.at("low_freq_factor").get<double>() == 1.0 &&
+        require(rope.at("factor").get<double>() == 8.0 && rope.at("low_freq_factor").get<double>() == 1.0 &&
                     rope.at("high_freq_factor").get<double>() == 4.0 &&
                     rope.at("original_max_position_embeddings").get<int>() == 8192,
                 "unsupported RoPE scaling parameters");
