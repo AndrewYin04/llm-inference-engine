@@ -1,5 +1,16 @@
 # AI assistance
 
+On October 13, 2026, Codex helped diagnose a mismatch between the downloaded
+checkpoint's RoPE factor (8) and the baseline's hardcoded factor (32). Codex
+updated the loader, CUDA math, and Python kernel reference together in `c411fce`;
+all nine Python unit tests passed locally. Rayaan rebuilt and ran the corrected
+kernel references and full-model generation on Vista, supplying passing output
+and a two-request generation transcript. Codex updated the README and recorded
+that transcript with its provenance and validation limits. A direct artifact
+transfer could not authenticate to TACC; original files still require transfer
+by the user. Full-model numerical agreement and performance improvements are
+not claimed.
+
 On October 5, 2026, OpenAI Codex helped implement the basic inference branch. This included the C++ request runner, CUDA executor and operations, Python preparation and reference tools, tests, build configuration, and documentation. The implementation adapts the Tiny-vLLM sources identified in `THIRD_PARTY.md`.
 
 The user requested a small, readable implementation and tests of public contracts. AI assistance does not establish correctness or student understanding. CPU checks were run locally. CUDA compilation, numerical model checks, Compute Sanitizer, and GPU profiling still require a class GPU run. Students must review and understand the code before submission and apply any assignment-specific disclosure format.
