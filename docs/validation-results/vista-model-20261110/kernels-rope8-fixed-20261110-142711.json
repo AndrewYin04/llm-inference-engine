@@ -1,0 +1,247 @@
+{
+  "status": "passed",
+  "time_utc": "2026-11-10T20:27:11.419497+00:00",
+  "model_weights_required": false,
+  "git_head": "084200f43b2ce56f95c61a2ebc0ffd95beba8244",
+  "source_sha256": {
+    "engine/bounded_queue.h": "b99b1e4f54a2167d5b6181cbc6015c31f92670a1725508440496975b04a97a54",
+    "engine/engine.cu": "975521ee74a1f51260ab59f0227ad50efd7b2402b5e2ed71352fcfa095653271",
+    "engine/engine.h": "fb6aac44a9e9708f96df4bfb739483b2a1bbd3be2eab35ddc329cb740f6b40b2",
+    "engine/executor.h": "d046a20cc2b620771f53efb6254877f21cecd5d6aed621b42b8c04356b627124",
+    "engine/kernels.cu": "7fa9df209708e005969ff9c24fb223f6dbeca1c9d00fb8233852a11dbc3fcb78",
+    "engine/kernels.cuh": "1f3fbeb9cc0f746402cf82f44eea4e1b06c4223bec9c5c49c52ab31850b7041a",
+    "engine/main.cpp": "712ac523699d9b18d2a3b8a31bf20f637b15482e097edee0b078bf9aa70933f5",
+    "engine/runtime.cpp": "04f9b277dbe7c13feef2dfba55bce692cbf3567ec6e8b2e4d1042df81b83faac",
+    "engine/runtime.h": "eb60dfe69baa9f8e1e321192cabaffc5069f0ceeaa3ae213b45b1ba4a6b6ad2b",
+    "python/kernel_reference.py": "0b677c26a095c2e112277a4c12245212d1d6af2cc4cc69d81a2e4025446e417f",
+    "python/reference.py": "3e5dc0624b646b69726ad548a7677c626b008212998fc220c76831cd2d394c21",
+    "python/requirements.txt": "0f9c1b417d6f33f3ebc4df81126130c4bee1fdc4dea1ea180c09935ed0bd6c5d",
+    "python/tokenizer.py": "2e1d54d6b1e23d05d8099f07b64809d3facad7cafd6a8eb7acc0a6c35650aaf7",
+    "tests/engine_contract.cpp": "74bb3fe53f4a16555344a85a42b1ad9916acdc2ecd8f0a4af6cb5487f60dbe7f",
+    "tests/kernel_contract.cu": "e49411d8bb03c348ceb5c5c1a08633b9e49f1297ec5ddf601b8152860f51132a",
+    "tests/queue_test.cpp": "f58a9105357350e6cafa9d0a23cce471cfef04368287e8c05851b52998c6e3fb",
+    "tests/runtime_test.cpp": "2ebae46fea8f5a935185cece5ba2f9c5a7f9711f0b71e4dc17f3ed1eb37a2318",
+    "tests/test_python.py": "e5083b7c5f19bc43fe9de487c7934cba8139bcdca4bc8ef0d9211b993933ea44",
+    "CMakeLists.txt": "5105d3404da40387431b8fc117cb74c600268f2a43c5c674eb3d7e69e18a01f1",
+    "third_party/json.hpp": "acaa0c0e8cb75bbb2001ef3312549140f0ede093cf6f772683b612db75ecd004"
+  },
+  "torch": "2.8.0+cpu",
+  "transformers": "4.56.2",
+  "reference_device": "cpu",
+  "input_dtype": "bfloat16",
+  "kernel_binary_sha256": "1ccf3833ce22a62e569ed0df429dfa534bb338f5b26ef09016c68ada28025e3e",
+  "comparisons": [
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rms-1-1.0"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 6144,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rms-3-0.0"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 34816,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rms-17-100.0"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 3072,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-8-together"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 512,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-8-position-0"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 512,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-8-position-15"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 512,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-8-position-16"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 512,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-8-position-127"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 512,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-8-position-511"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 512,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-8-position-2047"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 12288,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-32-together"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-32-position-0"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-32-position-15"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-32-position-16"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-32-position-127"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-32-position-511"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "rope-32-position-2047"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 2048,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "attention-1"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 6144,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "attention-16"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 6144,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "attention-17"
+    },
+    {
+      "passed": true,
+      "outside_tolerance": 0,
+      "values": 6144,
+      "max_absolute_error": 0.0,
+      "mean_absolute_error": 0.0,
+      "rtol": 0.02,
+      "atol": 0.02,
+      "id": "attention-33"
+    }
+  ],
+  "inputs": "results/kernels-rope8-fixed-20261110-142711.inputs.json",
+  "outputs": "results/kernels-rope8-fixed-20261110-142711.outputs.json"
+}

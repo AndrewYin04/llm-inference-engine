@@ -18,3 +18,9 @@ The user requested a small, readable implementation and tests of public contract
 On October 9, 2026, OpenAI Codex reviewed the locally cloned implementation through `5fc56fe`, expanded the root README with status, code navigation, and proposal-based ownership, and wrote `docs/tu-attention-plan.md`. The queue/runtime C++ tests were compiled directly with the local C++20 compiler and passed; all nine Python unit tests passed. CMake and CUDA were unavailable in this review environment. No numerical GPU validation or performance result was produced, and no engine implementation was changed. A network pull failed because GitHub DNS resolution was unavailable; the review used the remote-tracking branch included in the user's fresh clone.
 
 Later on October 10, 2026, OpenAI Codex documented the Vista shared workspace in `docs/vista-shared-workspace.md` and linked it from the README. The path, group, charge code, and observed permissions came from Tu's supplied TACC output; access and GPU-session instructions were checked against official TACC documentation. Codex did not access TACC or verify a second teammate's access, model download, or GPU allocation. The user explicitly requested committing and pushing these documentation changes.
+
+Later, Rayaan copied the original corrected kernel report and model generation
+artifacts locally. Codex verified their JSON structure, successful kernel status,
+matching hashes for the three corrected source files, and consistent generation
+counts and token arrays, then committed the artifacts and updated their provenance
+notes. The model-backed executor and full-model reference checks remain pending.
