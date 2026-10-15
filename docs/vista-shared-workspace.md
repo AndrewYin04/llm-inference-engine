@@ -60,10 +60,10 @@ Keep separate Git checkouts, build directories, and Python environments for each
 
 ```sh
 cd "$WORK"
-git clone --branch feature/basic-gpu-inference https://github.com/AndrewYin04/llm-inference-engine.git
+git clone --branch feature/inference-baseline https://github.com/AndrewYin04/llm-inference-engine.git
 ```
 
-The code branch above is the implementation branch documented at setup time. Check with the team if it is later merged or replaced.
+Use `feature/inference-baseline` for the shared baseline. Keep work on other features in your own branch.
 
 ## Request a GPU session
 

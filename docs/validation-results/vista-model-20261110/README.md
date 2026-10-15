@@ -64,5 +64,7 @@ This directory includes `prompts.json`, `requests.json`, `results.jsonl`,
 `results/model-20261110-142149/`, plus the corrected kernel report named above. Source/binary hashes in that
 report help identify the tested build despite the direct source-file transfer.
 
-Full-model PyTorch logits comparison, model-backed executor contracts, sanitizer
-runs, and controlled performance evaluation remain pending.
+Subsequent full-model PyTorch comparison, executor contracts (including the full
+sequence limit), and sanitizer runs passed; see the
+[full validation record](../vista-validation-20261110/README.md). Controlled
+performance evaluation and profiling remain pending.
