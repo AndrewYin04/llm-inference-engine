@@ -24,3 +24,13 @@ artifacts locally. Codex verified their JSON structure, successful kernel status
 matching hashes for the three corrected source files, and consistent generation
 counts and token arrays, then committed the artifacts and updated their provenance
 notes. The model-backed executor and full-model reference checks remain pending.
+
+At the end of the October 15 session, Rayaan copied the executor contracts,
+full-model reference report and raw outputs, GPU sanitizer logs, CPU ThreadSanitizer
+log, and environment record. Codex verified report status, all source hashes in
+the model report, input hash, and JSON structure; the full-model report contains
+six passing comparisons and six matching greedy tokens. Codex updated current
+validation status and added a standard-library repeated-run benchmark harness
+and next-session profiling instructions. The harness CLI and Python unit tests
+were checked locally; the harness, profiling, and repeated benchmarks have not
+yet run on the GPU. Remote runs were performed by Rayaan, not Codex.
