@@ -1,0 +1,20 @@
+g++ (GCC) 13.2.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2024 NVIDIA Corporation
+Built on Thu_Jun__6_02:26:10_PDT_2024
+Cuda compilation tools, release 12.5, V12.5.82
+Build cuda_12.5.r12.5/compiler.34385749_0
+
+Currently Loaded Modules:
+  1) ucc/1.9.0    3) cmake/4.1.1   5) TACC         7) nvpl/26.9       9) openmpi/5.0.5
+  2) ucx/1.22.0   4) xalt/3.1      6) gcc/13.2.0   8) cuda/12.5 (g)
+
+  Where:
+   g:  built for GPU
+
+ 
+
