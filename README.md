@@ -6,6 +6,10 @@ Fixed batching admits a group of requests and waits for the whole group to finis
 
 The proposal targets at least 16 simultaneously active requests and at least 25% higher throughput with p95 request latency no more than 25% above the fixed-batch baseline on the same mixed-length workload. These are evaluation targets, not measured results. Use generated output tokens per second for the implementation's throughput measurement.
 
+## Visual progress demo
+
+The [Inference Observatory](demo/README.md) presents Rayaan's committed GH200 generation run, Tu's measured attention/cache checks, and an interactive fixed-versus-continuous admission illustration. Open `demo/dist/index.html` directly in a modern browser; no GPU or dependencies are needed. This is recorded execution plus a clearly labeled scheduler simulation, with links to the original evidence. See the demo guide for a three-minute presentation walkthrough and data regeneration instructions.
+
 ## Current implementation status
 
 The implementation is on `feature/inference-baseline`. To use it after cloning:
