@@ -33,6 +33,7 @@
   }
   // Coarse recorded phases only: never synthesize token emission times.
   function renderReplay() {
+    const phaseLabel = phase => phase === 'active' ? 'decode' : phase;
     const g = data.generation, duration = g.summary.elapsed_ms, stats = C.replayStats(g.requests,time);
     $('throughput').textContent = fmt(g.summary.tokens_per_second,1);
     $('elapsed').textContent = fmt(duration,1);
@@ -50,22 +51,22 @@
       const row = el('div','timeline-row'), track = el('div','timeline-track');
       row.append(el('span','timeline-label','REQ '+String(r.id).padStart(2,'0')),track);
       [[0,r.queue_ms,'queued'],[r.queue_ms,r.ttft_ms,'prefill'],[r.ttft_ms,r.total_ms,'active']].forEach(([start,end,p]) => {
-        const part = el('div','timeline-segment '+p, (end-start)/duration > .08 ? p : '');
-        part.style.left = start/duration*100+'%'; part.style.width = (end-start)/duration*100+'%'; part.title = p+': '+fmt(start)+'–'+fmt(end)+' ms'; track.append(part);
+        const part = el('div','timeline-segment '+p, (end-start)/duration > .08 ? phaseLabel(p) : '');
+        part.style.left = start/duration*100+'%'; part.style.width = (end-start)/duration*100+'%'; part.title = phaseLabel(p)+': '+fmt(start)+'–'+fmt(end)+' ms'; track.append(part);
       });
       if(done) { const mark = el('div','timeline-end'); mark.style.left = Math.min(99.7,r.total_ms/duration*100)+'%'; track.append(mark); }
       if(time < duration) { const future = el('div','timeline-future'); future.style.width = (1-time/duration)*100+'%'; track.append(future); }
       timeline.push(row);
       const card = el('article','response'), top = el('div','response-top'), badges = el('div','response-badges');
       top.append(el('span','request-label','REQUEST '+String(r.id).padStart(2,'0')),badges);
-      badges.append(el('span','phase-tag '+phase,phase));
+      badges.append(el('span','phase-tag '+phase,phaseLabel(phase)));
       if(done) badges.append(el('span','',r.finish_reason==='eos'?'EOS · '+r.output_tokens.length+' tokens':'Length limit · '+r.output_tokens.length+' tokens'));
       const body = el('div','response-body');
       body.append(el('div','prompt-label','PROMPT'),el('p','prompt-text',r.prompt),el('div','prompt-label','ENGINE OUTPUT'),el('p','response-text'+(done?'':' pending'),done?r.text:phase==='queued'?'Waiting for admission…':phase==='prefill'?'Processing the prompt…':'Decode phase in progress. Recorded text appears at completion.'));
       const foot = el('div','response-foot'); foot.append(el('span','','TTFT '+fmt(r.ttft_ms)+' ms'),el('span','','Completed at '+fmt(r.total_ms)+' ms'),el('span','','Limit '+r.max_new_tokens+' tokens'));
       body.append(foot); card.append(top,body); responses.push(card);
       const slot = el('div','slot'); slot.dataset.state = phase;
-      const slotTop = el('div','slot-top'); slotTop.append(el('span','slot-name','LANE '+String(index+1).padStart(2,'0')),el('span','slot-state',done?'Released':phase==='queued'?'Available':'Request '+r.id+' · '+phase));
+      const slotTop = el('div','slot-top'); slotTop.append(el('span','slot-name','LANE '+String(index+1).padStart(2,'0')),el('span','slot-state',done?'Released':phase==='queued'?'Available':'Request '+r.id+' · '+phaseLabel(phase)));
       const bar = el('div','slot-track'), fill = el('span');
       fill.style.width = (phase==='queued'||done?0:Math.min(100,(time-r.queue_ms)/(r.total_ms-r.queue_ms)*100))+'%'; bar.append(fill); slot.append(slotTop,bar); slots.push(slot);
       if(phase==='queued') waiting.push(el('div','waiting-item','Request '+r.id+' · '+r.max_new_tokens+' token limit'));

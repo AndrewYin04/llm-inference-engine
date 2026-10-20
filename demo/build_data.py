@@ -55,7 +55,7 @@ def build(generation_ref='origin/feature/basic-gpu-inference'):
             'source_url': f'https://github.com/AndrewYin04/llm-inference-engine/tree/{generation_commit}/{base}',
             'notes': [
                 'Recorded execution replay, not a live connection to Vista.',
-                'Request phases are reconstructed from queue, prefill and completion timings. Active includes waiting between decode steps.',
+                'Request phases are reconstructed from queue, prefill and completion timings. Decode includes waiting between decode steps.',
                 'Per-token timestamps were not recorded. Text is revealed at completion, not streamed at invented token times.',
                 'One two-request smoke run. No controlled warmup or repeated throughput measurement; p95 is the slower request.',
                 'The tested build used three directly transferred RoPE-correction files; the original Git HEAD alone did not identify it.',
