@@ -12,7 +12,7 @@ def git_file(ref, path):
     return subprocess.check_output(['git', 'show', f'{ref}:{path}'], cwd=ROOT).decode()
 
 
-def build(generation_ref='origin/feature/basic-gpu-inference'):
+def build(generation_ref='origin/feature/inference-baseline'):
     base = 'docs/validation-results/vista-model-20261110/'
     generation_commit = subprocess.check_output(['git', 'rev-parse', generation_ref], cwd=ROOT, text=True).strip()
     prompts = json.loads(git_file(generation_ref, base + 'prompts.json'))
@@ -66,12 +66,12 @@ def build(generation_ref='origin/feature/basic-gpu-inference'):
             'operator': 'Tu Duong',
             'branch': 'feature/tu-attention-checkpoint',
             'tested_commit': (directory / 'git-head.txt').read_text().strip(),
-            'evidence_commit': 'f7c8f21',
+            'evidence_commit': 'f32b6be5a52eb6294ad0609b36679093a4f2ecb8',
             'cache_layout': 'Fixed 1 GiB KV cache',
             'report_sha256': hashlib.sha256(attention_raw).hexdigest(),
             'memcheck': 'ERROR SUMMARY: 0 errors',
             'toolchain': 'GCC 13.2.0 · CUDA 12.5',
-            'source_url': 'https://github.com/AndrewYin04/llm-inference-engine/tree/f7c8f21/docs/checkpoint-evidence/attention-20261110-142939',
+            'source_url': 'https://github.com/AndrewYin04/llm-inference-engine/tree/f32b6be5a52eb6294ad0609b36679093a4f2ecb8/docs/checkpoint-evidence/attention-20261110-142939',
             'notes': [
                 'Synthetic component validation, separate from Rayaan’s full-model run and paged-cache branch.',
                 'CUDA-event averages over 20 repetitions after 3 warmups; transfers, allocation and CPU reference are excluded.',
@@ -84,7 +84,7 @@ def build(generation_ref='origin/feature/basic-gpu-inference'):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--generation-ref', default='origin/feature/basic-gpu-inference')
+    parser.add_argument('--generation-ref', default='origin/feature/inference-baseline')
     args = parser.parse_args()
     bundle = build(args.generation_ref)
     output = Path(__file__).resolve().parent / 'dist'
