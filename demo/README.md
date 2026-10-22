@@ -63,3 +63,11 @@ python3 demo/tests/test_bundle.py
 - `.openai/hosting.json`: private Sites identity and static output declaration; contains no credential.
 
 Chrome verification covered opening the page directly from disk, timed playback, reset, event stepping, switching all four views, changing the selected attention case, and stepping the batching illustration. A desktop screenshot was inspected. Hosted publication was blocked by sandbox DNS restrictions; the local version works independently. Logic and artifact checks are recorded in `AI_LOG.md`. Import/export, full screen, and narrow-screen layout still deserve a rehearsal before presentation.
+
+## Interpreting the first prefill
+
+The replay preserves the first prefill call at 269.82 ms and the second at 2.49 ms. These are host wall-clock timings around the entire `executor.prefill` call, including prompt processing and first-token selection. They are not CUDA-event measurements of GPU compute alone. CUDA setup, cuBLAS handle creation, and model loading happen before the request timers (the separate recorded load interval is about 1.50 seconds). Lazy kernel loading or other later first-use costs could affect the first forward pass, but this run does not establish their contribution.
+
+The first prefill bar is hatched and marked “unwarmed,” and a visible note explains the uncertainty. The shading does not estimate an overhead interval. No time is subtracted, relabeled as proven initialization, or replaced with a fabricated steady-state value. NVIDIA's [lazy-loading documentation](https://docs.nvidia.com/cuda/archive/12.1.1/cuda-c-programming-guide/lazy-loading.html) explains why warmup matters; it does not diagnose this run.
+
+For a valid follow-up: warm up the same model and relevant execution shapes in the same process, release warmup request slots, synchronize, and repeat measured requests in both orders. Record host wall time and GPU execution separately, with multiple repetitions. Simply rerunning the executable starts another process and does not establish an in-process warmed baseline. A profiler trace is needed to assign a particular delay to module loading, library work, host work, or GPU kernels. Keep the current recorded replay separate from any future warmed measurement.
