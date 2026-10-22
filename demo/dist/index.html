@@ -40,7 +40,8 @@
         <div class="time-readout"><span class="mono" id="replay-time">—</span><span id="replay-state" aria-live="polite">Replay ready</span></div>
         <label class="visually-hidden" for="replay-scrubber">Recorded time in milliseconds</label><input id="replay-scrubber" type="range" min="0" max="521" step="0.01" value="521">
         <div class="timeline" id="request-timeline"></div>
-        <div class="legend"><span><i class="legend-mark queued"></i>Queued</span><span><i class="legend-mark prefill"></i>Prefill</span><span><i class="legend-mark active"></i>Decode</span><span><i class="legend-mark completed"></i>Completed</span></div>
+        <div class="legend"><span><i class="legend-mark queued"></i>Queued</span><span><i class="legend-mark prefill"></i>Measured prefill call</span><span><i class="legend-mark active"></i>Decode</span><span><i class="legend-mark completed"></i>Completed</span></div>
+        <div id="prefill-timing-note" class="notice timing-note"></div>
         <p class="fine-print">Phases reconstructed from request timings. “Decode” includes waiting between decode steps. No per-token timestamps were recorded.</p>
       </section>
       <section class="responses-section" aria-labelledby="responses-title"><div class="section-inline-heading"><h2 id="responses-title">What the engine actually said</h2><span class="muted">Text appears at recorded completion</span></div><div id="responses"></div></section>
