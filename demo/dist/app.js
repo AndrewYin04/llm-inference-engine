@@ -43,8 +43,13 @@
     $('replay-state').textContent = stats.completed === g.requests.length ? 'Run complete · recorded output' : stats.completed + ' of ' + g.requests.length + ' complete';
     $('occupancy-count').textContent = stats.active + ' / ' + g.requests.length;
     $('queue-count').textContent = stats.queued;
+    const focus = g.requests[1] || g.requests[0], zoomed = $('timeline-zoom').value === 'handoff';
+    const windowStart = zoomed ? Math.max(0,focus.queue_ms-5) : 0;
+    const windowEnd = zoomed ? Math.min(duration,Math.max(focus.ttft_ms,focus.queue_ms+.1)+5) : duration;
+    const span = windowEnd-windowStart, percent = value => (value-windowStart)/span*100;
+    $('timeline-window').textContent = zoomed ? fmt(windowStart)+'–'+fmt(windowEnd)+' ms · cropped view' : 'Whole recorded execution';
     const timeline = [], scale = el('div','timeline-scale');
-    [0,.25,.5,.75,1].forEach(f => scale.append(el('span','',fmt(duration*f,0)+(f===1?' ms':'')))); timeline.push(scale);
+    [0,.25,.5,.75,1].forEach(f => scale.append(el('span','',fmt(windowStart+span*f,zoomed?2:0)+(f===1?' ms':'')))); timeline.push(scale);
     const responses = [], slots = [], waiting = [];
     const unwarmed = g.prefill_timing && g.prefill_timing.warmup_controlled === false;
     $('prefill-timing-note').replaceChildren(el('strong','',unwarmed ? 'Unwarmed run · prefill calls are not a steady-state comparison. ' : 'Prefill bars measure whole calls, not isolated GPU compute. '),el('span','',unwarmed ? 'The first call may include first-use overhead, but its cause and size were not isolated. CUDA setup and model loading were measured before this execution window. No overhead has been subtracted.' : 'Request timings include CPU and GPU work; use a warmed-up rerun to compare compute performance.'));
@@ -55,11 +60,14 @@
       row.append(el('span','timeline-label','REQ '+String(r.id).padStart(2,'0')),track);
       [[0,r.queue_ms,'queued'],[r.queue_ms,r.ttft_ms,'prefill'],[r.ttft_ms,r.total_ms,'active']].forEach(([start,end,p]) => {
         const firstCall = unwarmed && index === 0 && p === 'prefill';
-        const part = el('div','timeline-segment '+p+(firstCall?' first-call':''), (end-start)/duration > .08 ? (firstCall?'prefill call · unwarmed':phaseLabel(p)) : '');
-        part.style.left = start/duration*100+'%'; part.style.width = (end-start)/duration*100+'%'; part.title = phaseLabel(p)+': '+fmt(start)+'–'+fmt(end)+' ms ('+fmt(end-start)+' ms)'+(firstCall?' · first call; first-use overhead possible but unverified':''); track.append(part);
+        const visibleStart = Math.max(start,windowStart), visibleEnd = Math.min(end,windowEnd);
+        if(visibleEnd <= visibleStart) return;
+        const label = zoomed && p === 'prefill' ? 'prefill · '+fmt(r.prefill_ms)+' ms' : firstCall?'prefill call · unwarmed':phaseLabel(p);
+        const part = el('div','timeline-segment '+p+(firstCall?' first-call':''), (visibleEnd-visibleStart)/span > .08 ? label : '');
+        part.style.left = percent(visibleStart)+'%'; part.style.width = (visibleEnd-visibleStart)/span*100+'%'; part.title = phaseLabel(p)+': '+fmt(start)+'–'+fmt(end)+' ms ('+fmt(end-start)+' ms)'+(firstCall?' · first call; first-use overhead possible but unverified':''); track.append(part);
       });
-      if(done) { const mark = el('div','timeline-end'); mark.style.left = Math.min(99.7,r.total_ms/duration*100)+'%'; track.append(mark); }
-      if(time < duration) { const future = el('div','timeline-future'); future.style.width = (1-time/duration)*100+'%'; track.append(future); }
+      if(done && r.total_ms >= windowStart && r.total_ms <= windowEnd) { const mark = el('div','timeline-end'); mark.style.left = Math.min(99.7,percent(r.total_ms))+'%'; track.append(mark); }
+      if(time < windowEnd) { const future = el('div','timeline-future'); future.style.width = Math.min(100,Math.max(0,100-percent(time)))+'%'; track.append(future); }
       timeline.push(row);
       const card = el('article','response'), top = el('div','response-top'), badges = el('div','response-badges');
       top.append(el('span','request-label','REQUEST '+String(r.id).padStart(2,'0')),badges);
@@ -158,6 +166,7 @@
   $('replay-scrubber').addEventListener('input',()=>{pauseReplay();time=Number($('replay-scrubber').value);renderReplay();});
   function nextEvent(){pauseReplay();const events=data.generation.requests.flatMap(r=>[r.queue_ms,r.ttft_ms,r.total_ms]).concat(data.generation.summary.elapsed_ms).sort((a,b)=>a-b);time=events.find(t=>t>time+.0001)??data.generation.summary.elapsed_ms;renderReplay();}
   $('next-event').addEventListener('click',nextEvent);
+  $('timeline-zoom').addEventListener('change',renderReplay);
   $('sim-play').addEventListener('click',toggleSim);$('sim-step').addEventListener('click',stepSim);$('sim-reset').addEventListener('click',()=>{stopSim();simStep=0;renderSim();});
   ['sim-workload','sim-capacity'].forEach(id=>$(id).addEventListener('change',()=>{stopSim();simStep=0;renderSim();}));
   $('about-replay').addEventListener('click',()=>dialog('Reading this replay',data.generation.notes.concat(data.attention.notes)));
