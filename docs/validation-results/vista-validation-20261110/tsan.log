@@ -1,0 +1,9 @@
+Test project /home1/11816/srhasan11/llm-inference-engine/build-tsan
+    Start 1: queue_contract
+1/2 Test #1: queue_contract ...................   Passed    0.03 sec
+    Start 2: runtime_contract
+2/2 Test #2: runtime_contract .................   Passed    0.02 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   0.06 sec
