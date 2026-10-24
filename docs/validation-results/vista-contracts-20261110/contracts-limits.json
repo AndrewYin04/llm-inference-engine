@@ -1,0 +1,13 @@
+{
+  "checks": [
+    "invalid inputs rejected",
+    "unequal prompts, request reorder, failed-call recovery, and ID reuse",
+    "decode agrees with prefill across a page boundary",
+    "sixteen concurrent requests, reordered batched decode, and slot limit",
+    "exact 2048-token prompt plus output limit",
+    "exact 512-token prompt limit",
+    "small cache rejects excess work and release recovers capacity"
+  ],
+  "full_sequence_limit_tested": true,
+  "status": "passed"
+}

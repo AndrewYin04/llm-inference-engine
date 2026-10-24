@@ -1,0 +1,13 @@
+name: CPU contract tests
+
+on: [push, pull_request]
+
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build-cpu -DBUILD_GPU=OFF
+      - run: cmake --build build-cpu --parallel
+      - run: ctest --test-dir build-cpu --output-on-failure
+      - run: echo "CUDA compilation, model checks, and GPU profiling are not run by this CPU job."

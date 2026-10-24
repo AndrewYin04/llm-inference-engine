@@ -1,3 +1,0 @@
-[submodule "tiny-vllm"]
-	path = tiny-vllm
-	url = https://github.com/jmaczan/tiny-vllm
