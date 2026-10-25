@@ -32,6 +32,10 @@ The [full validation record](docs/validation-results/vista-validation-20261110/R
 
 These records identify the earlier paged-cache engine with the RoPE correction. This branch carries over that correction and the original evidence while keeping the simplified fixed-slot cache and input thread. A full GPU rerun of this combined source remains pending. The recorded generation timing is a single smoke test, not a repeated benchmark or scheduler speedup. See [validation instructions](docs/validation.md) and the [profiling guide](docs/profiling.md) for the next runs.
 
+A later [eight-request fixed-batch demonstration](docs/validation-results/vista-fixed-batch-demo-20261110/README.md) completed successfully. Its timeline shows two short requests finishing by 82.79 ms while the next group waited until 550.78 ms. The figure uses timings transcribed from terminal output; it illustrates admission behavior, not a measured continuous-batching speedup.
+
+Additional [longer-prompt checks](docs/validation-results/vista-long-prefill-20261110/README.md) found an unresolved numerical discrepancy: 23 of 24 comparisons passed, all 24 greedy tokens matched, but the 473-token prompt's initial logits exceeded the existing tolerance in 29 entries. The isolated run reproduced it. A follow-up full-versus-split diagnostic also found path sensitivity in Hugging Face itself. No inference math or tolerances were changed; short-prompt passing results do not establish universal numerical agreement.
+
 ## Team ownership
 
 These responsibilities come from the committed [proposal](continuous-batching-project-proposal.pdf); this table maps them onto today's files rather than assigning new work. The owners should confirm any later team changes.
