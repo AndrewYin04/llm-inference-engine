@@ -34,3 +34,14 @@ validation status and added a standard-library repeated-run benchmark harness
 and next-session profiling instructions. The harness CLI and Python unit tests
 were checked locally; the harness, profiling, and repeated benchmarks have not
 yet run on the GPU. Remote runs were performed by Rayaan, not Codex.
+
+During the later October 25 GPU session, Rayaan supplied a longer-prompt
+reference failure and copied its reports locally. Codex verified 23 of 24 logit
+comparisons passed, all 24 selected tokens matched, and isolated engine logits
+were identical to the combined run. Codex added a full-versus-split HF diagnostic;
+Rayaan ran it and supplied path-dependent differences in both implementations.
+The cause remains unresolved and tolerances were not changed. Codex also rendered
+a midpoint scheduling figure from Rayaan's successful eight-request timing table,
+explicitly labeling the CSV as transcribed evidence rather than original JSONL.
+The figure shows request intervals, not exclusive GPU timing. The diagnostic CLI
+and nine existing Python unit tests passed locally.
