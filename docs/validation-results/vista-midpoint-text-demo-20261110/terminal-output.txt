@@ -1,0 +1,315 @@
+(.venv-vista) c609-061[gh](14)$ python - "$LONG_DIR/reference.json" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1]))
+print("Status:", report["status"])
+if "reason" in report:
+    print("Reason:", report["reason"])
+for row in report.get("comparisons", []):
+    if not row["passed"] or not row.get("token_matches", True):
+        print(json.dumps(row, indent=2))
+PY
+Status: failed
+{
+  "passed": false,
+  "outside_tolerance": 29,
+  "values": 128256,
+  "max_absolute_error": 0.34375,
+  "mean_absolute_error": 0.08985726876689043,
+  "rtol": 0.02,
+  "atol": 0.25,
+  "id": 3,
+  "step": 0,
+  "token_matches": true,
+  "actual_token": 567,
+  "expected_token": 567
+}
+(.venv-vista) c609-061[gh](15)$ export DEMO_DIR="results/fixed-batch-demo-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$DEMO_DIR"
+
+python - <<'PY'
+import json, os
+from pathlib import Path
+
+requests = [
+    {
+        "id": i + 1,
+        "prompt": "List 30 practical debugging techniques for concurrent C++ programs.",
+        "max_new_tokens": limit,
+    }
+    for i, limit in enumerate((8, 128, 8, 128, 8, 128, 8, 128))
+]
+path = Path(os.environ["DEMO_DIR"]) / "prompts.json"
+path.write_text(json.dumps(requests, indent=2) + "\n")
+PY
+
+python python/tokenizer.py encode \
+  --model "$MODEL_DIR" \
+  --input "$DEMO_DIR/prompts.json" \
+  --output "$DEMO_DIR/requests.json"
+(.venv-vista) c609-061[gh](19)$ python - "$LONG_DIR/requests.json" "$LONG_DIR/request3.json" <<'PY'
+import json, sys
+requests = json.load(open(sys.argv[1]))
+selected = [r for r in requests if r["id"] == 3]
+assert len(selected) == 1
+with open(sys.argv[2], "w") as output:
+    json.dump(selected, output, indent=2)
+PY
+
+python python/reference.py \
+  --model "$MODEL_DIR" \
+  --engine-contract ./build-vista/engine_contract \
+  --requests "$LONG_DIR/request3.json" \
+  --steps 1 \
+  --report "$LONG_DIR/request3-isolated-$(date +%Y%m%d-%H%M%S).json"
+`torch_dtype` is deprecated! Use `dtype` instead!
+failed: results/long-prompts-20261110-174642/request3-isolated-20261110-174948.json
+(.venv-vista) c609-061[gh](21)$ export DIAG_DIR="$LONG_DIR/prefill-split-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$DIAG_DIR"
+
+python - <<'PY'
+import json, os
+from pathlib import Path
+
+root = Path(os.environ["DIAG_DIR"])
+requests = json.loads(
+    (Path(os.environ["LONG_DIR"]) / "requests.json").read_text()
+)
+tokens = next(r["prompt_tokens"] for r in requests if r["id"] == 3)
+
+cases = [
+    {
+        "id": 301,
+        "prompt_tokens": tokens,
+        "max_new_tokens": 1,
+    },
+    {
+        "id": 302,
+        "prompt_tokens": tokens[:-1],
+        "max_new_tokens": 2,
+        "teacher_tokens": [tokens[-1]],
+    },
+]
+(root / "requests.json").write_text(json.dumps(cases) + "\n")
+print("Full prompt:", len(tokens))
+print("Split:", len(tokens) - 1, "+ 1")
+PY
+Full prompt: 473
+Split: 472 + 1
+(.venv-vista) c609-061[gh](24)$ ./build-vista/engine_contract \
+  --model "$MODEL_DIR" \
+  --requests "$DIAG_DIR/requests.json" \
+  --output "$DIAG_DIR/outputs.jsonl"
+(.venv-vista) c609-061[gh](25)$ python - <<'PY'
+import json, os, sys
+from pathlib import Path
+
+sys.path.insert(0, "python")
+from reference import compare_logits
+
+root = Path(os.environ["DIAG_DIR"])
+rows = [
+    json.loads(line)
+    for line in (root / "outputs.jsonl").read_text().splitlines()
+]
+full = next(r for r in rows if r["id"] == 301 and r["step"] == 0)
+split = next(r for r in rows if r["id"] == 302 and r["step"] == 1)
+
+comparison = compare_logits(full["logits"], split["logits"])
+comparison.update(
+    full_prefill_token=full["token"],
+    split_decode_token=split["token"],
+    token_matches=full["token"] == split["token"],
+)
+(root / "comparison.json").write_text(
+    json.dumps(comparison, indent=2) + "\n"
+)
+print(json.dumps(comparison, indent=2))
+PY
+{
+  "passed": false,
+  "outside_tolerance": 1,
+  "values": 128256,
+  "max_absolute_error": 0.2705078125,
+  "mean_absolute_error": 0.034626652265409986,
+  "rtol": 0.02,
+  "atol": 0.25,
+  "full_prefill_token": 567,
+  "split_decode_token": 567,
+  "token_matches": true
+}
+(.venv-vista) c609-061[gh](26)$ python python/prefill_diagnostic.py \
+  --model "$MODEL_DIR" \
+  --cases "$DIAG_DIR/requests.json" \
+  --engine-output "$DIAG_DIR/outputs.jsonl" \
+  --report "$DIAG_DIR/hf-comparison-$(date +%Y%m%d-%H%M%S).json"
+`torch_dtype` is deprecated! Use `dtype` instead!
+engine_full_vs_hf_full: outside=29, max_error=0.34375, token_matches=True
+engine_split_vs_hf_split: outside=0, max_error=0.28125, token_matches=True
+hf_full_vs_hf_split: outside=35, max_error=0.40625, token_matches=True
+engine_full_vs_engine_split: outside=1, max_error=0.2705078125, token_matches=True
+Recorded results/long-prompts-20261110-174642/prefill-split-20261110-175152/hf-comparison-20261110-175436.json
+(.venv-vista) c609-061[gh](27)$ ./build-vista/inference \
+  --model "$MODEL_DIR" \
+  --input "$DEMO_DIR/requests.json" \
+  --output "$DEMO_DIR/results.jsonl" \
+  --batch-size 4
+{
+  "batch_size": 4,
+  "device": "NVIDIA GH200 120GB",
+  "elapsed_ms": 1050.310741,
+  "load_ms": 461.717089,
+  "model_dir": "/scratch/11816/srhasan11/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 544,
+  "p95_total_ms": 1050.292853,
+  "prefill": "serial",
+  "requests": 8,
+  "scheduler": "fixed_batch",
+  "status": "completed",
+  "tokens_per_second": 517.9419563795549
+}
+(.venv-vista) c609-061[gh](28)$ python - "$DEMO_DIR/results.jsonl" <<'PY'
+import json, sys
+
+rows = [json.loads(line) for line in open(sys.argv[1])]
+print(" ID group tokens   starts_ms   first_token_ms   finishes_ms")
+for row in sorted(rows, key=lambda r: r["id"]):
+    group = (row["id"] - 1) // 4 + 1
+    print(
+        f"{row['id']:3} {group:5} {len(row['output_tokens']):6} "
+        f"{row['queue_ms']:11.2f} {row['ttft_ms']:16.2f} "
+        f"{row['total_ms']:13.2f}"
+    )
+
+first_group_end = max(r["total_ms"] for r in rows if r["id"] <= 4)
+second_group_start = min(r["queue_ms"] for r in rows if r["id"] > 4)
+print(f"\nLast group-1 completion: {first_group_end:.2f} ms")
+print(f"First group-2 prefill:   {second_group_start:.2f} ms")
+PY
+ ID group tokens   starts_ms   first_token_ms   finishes_ms
+  1     1      8        0.14            47.77         82.73
+  2     1    128       47.77            50.26        550.74
+  3     1      8       50.26            52.72         82.79
+  4     1    128       52.72            55.21        550.77
+  5     2      8      550.78           553.24        581.37
+  6     2    128      553.24           555.70       1050.27
+  7     2      8      555.70           558.14        581.39
+  8     2    128      558.14           560.58       1050.29
+
+Last group-1 completion: 550.77 ms
+First group-2 prefill:   550.78 ms
+(.venv-vista) c609-061[gh](29)$ export MID_DIR="results/midpoint-demo-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$MID_DIR"
+
+cat > "$MID_DIR/prompts.json" <<'EOF'
+[
+  {"id": 1, "prompt": "What is the capital of France? Answer in one sentence.", "max_new_tokens": 32},
+  {"id": 2, "prompt": "Explain what a mutex does in two sentences.", "max_new_tokens": 96},
+  {"id": 3, "prompt": "What does CPU stand for? Answer briefly.", "max_new_tokens": 32},
+  {"id": 4, "prompt": "Explain the difference between a CPU and a GPU in three sentences.", "max_new_tokens": 128},
+  {"id": 5, "prompt": "What is 12 multiplied by 8? Answer briefly.", "max_new_tokens": 32},
+  {"id": 6, "prompt": "Explain why caching can improve program performance in three sentences.", "max_new_tokens": 128},
+  {"id": 7, "prompt": "What does RAM stand for? Answer briefly.", "max_new_tokens": 32},
+  {"id": 8, "prompt": "Explain a race condition and give a short example.", "max_new_tokens": 128}
+]
+EOF
+(.venv-vista) c609-061[gh](32)$ python python/tokenizer.py encode \
+  --model "$MODEL_DIR" \
+  --input "$MID_DIR/prompts.json" \
+  --output "$MID_DIR/requests.json" &&
+./build-vista/inference \
+  --model "$MODEL_DIR" \
+  --input "$MID_DIR/requests.json" \
+  --output "$MID_DIR/results.jsonl" \
+  --batch-size 4 &&
+python python/tokenizer.py decode \
+  --model "$MODEL_DIR" \
+  --input "$MID_DIR/results.jsonl" \
+  --output "$MID_DIR/answers.jsonl"
+{
+  "batch_size": 4,
+  "device": "NVIDIA GH200 120GB",
+  "elapsed_ms": 1037.024485,
+  "load_ms": 499.199,
+  "model_dir": "/scratch/11816/srhasan11/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 466,
+  "p95_total_ms": 1036.99559,
+  "prefill": "serial",
+  "requests": 8,
+  "scheduler": "fixed_batch",
+  "status": "completed",
+  "tokens_per_second": 449.36258182949274
+}
+(.venv-vista) c609-061[gh](33)$ python - <<'PY' | tee "$MID_DIR/demo-transcript.txt"
+import json, os
+from pathlib import Path
+
+root = Path(os.environ["MID_DIR"])
+prompts = {
+    row["id"]: row["prompt"]
+    for row in json.loads((root / "prompts.json").read_text())
+}
+answers = [
+    json.loads(line)
+    for line in (root / "answers.jsonl").read_text().splitlines()
+]
+
+for row in sorted(answers, key=lambda r: r["id"]):
+    print(f"\nREQUEST {row['id']}")
+    print("Prompt:", prompts[row["id"]])
+    print("Answer:", row["text"])
+    print(f"Tokens: {len(row['output_tokens'])} | Stop: {row['finish_reason']}")
+    print("-" * 70)
+PY
+
+REQUEST 1
+Prompt: What is the capital of France? Answer in one sentence.
+Answer: The capital of France is Paris.
+Tokens: 8 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 2
+Prompt: Explain what a mutex does in two sentences.
+Answer: A mutex, short for "mutual exclusion," is a synchronization primitive that allows only one thread to access a shared resource at a time, preventing multiple threads from interfering with each other. By locking a mutex, a thread can ensure that its operations are atomic and thread-safe, preventing data corruption and other concurrency-related issues.
+Tokens: 65 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 3
+Prompt: What does CPU stand for? Answer briefly.
+Answer: CPU stands for Central Processing Unit.
+Tokens: 8 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 4
+Prompt: Explain the difference between a CPU and a GPU in three sentences.
+Answer: A CPU (Central Processing Unit) is the brain of a computer, responsible for executing instructions and performing calculations, while a GPU (Graphics Processing Unit) is a specialized electronic circuit designed to quickly manipulate and alter memory to accelerate the creation of images on a display device. In other words, a CPU is like a calculator, while a GPU is like a graphics artist, with the CPU handling general-purpose tasks and the GPU handling graphics and other computationally intensive tasks. This difference in function and design allows each to excel in its respective role, with the CPU handling tasks like video editing and scientific simulations, and the GPU handling tasks like gaming and 
+Tokens: 128 | Stop: length
+----------------------------------------------------------------------
+
+REQUEST 5
+Prompt: What is 12 multiplied by 8? Answer briefly.
+Answer: 96.
+Tokens: 3 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 6
+Prompt: Explain why caching can improve program performance in three sentences.
+Answer: Caching can improve program performance by reducing the time it takes to execute a series of repetitive tasks, such as database queries or file I/O operations, by storing the results of these operations in a temporary storage location. This allows the program to access the cached results instead of re-executing the entire operation, resulting in significant speedups. By reducing the number of times the program needs to access external resources, caching can also help to prevent the "warm-up" phase of an application, where the program needs to initialize and prepare for use, and can lead to faster overall system performance.
+Tokens: 118 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 7
+Prompt: What does RAM stand for? Answer briefly.
+Answer: RAM stands for Random Access Memory.
+Tokens: 8 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 8
+Prompt: Explain a race condition and give a short example.
+Answer: **What is a Race Condition?**
+
+A race condition is a situation in a concurrent programming or distributed system where the outcome of a program depends on the relative timing of the execution of multiple threads or processes. In other words, a race condition occurs when the order of execution of multiple threads or processes is not guaranteed, and the result of the program depends on the timing of their interactions.
+
+**Example:**
+
+Suppose we have two threads, `Thread A` and `Thread B`, that are executing concurrently. Thread A is incrementing a shared variable `count` every second, while Thread B is decrementing the same variable every second.
+Tokens: 128 | Stop: length

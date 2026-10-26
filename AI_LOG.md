@@ -45,3 +45,10 @@ a midpoint scheduling figure from Rayaan's successful eight-request timing table
 explicitly labeling the CSV as transcribed evidence rather than original JSONL.
 The figure shows request intervals, not exclusive GPU timing. The diagnostic CLI
 and nine existing Python unit tests passed locally.
+
+Rayaan subsequently supplied terminal output for an eight-prompt midpoint text
+generation demo. Codex retained the original supplied terminal paste and extracted
+the prompts, summary, and readable answer transcript, labeling their provenance.
+The eight reported token counts sum to 466; six requests stopped at EOS and two
+at the output limit. No original Vista tokenized-input or JSONL files were supplied
+for this demo, and no new numerical validation or repeated benchmark is claimed.

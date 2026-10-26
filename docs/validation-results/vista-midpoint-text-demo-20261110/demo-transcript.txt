@@ -1,0 +1,52 @@
+REQUEST 1
+Prompt: What is the capital of France? Answer in one sentence.
+Answer: The capital of France is Paris.
+Tokens: 8 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 2
+Prompt: Explain what a mutex does in two sentences.
+Answer: A mutex, short for "mutual exclusion," is a synchronization primitive that allows only one thread to access a shared resource at a time, preventing multiple threads from interfering with each other. By locking a mutex, a thread can ensure that its operations are atomic and thread-safe, preventing data corruption and other concurrency-related issues.
+Tokens: 65 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 3
+Prompt: What does CPU stand for? Answer briefly.
+Answer: CPU stands for Central Processing Unit.
+Tokens: 8 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 4
+Prompt: Explain the difference between a CPU and a GPU in three sentences.
+Answer: A CPU (Central Processing Unit) is the brain of a computer, responsible for executing instructions and performing calculations, while a GPU (Graphics Processing Unit) is a specialized electronic circuit designed to quickly manipulate and alter memory to accelerate the creation of images on a display device. In other words, a CPU is like a calculator, while a GPU is like a graphics artist, with the CPU handling general-purpose tasks and the GPU handling graphics and other computationally intensive tasks. This difference in function and design allows each to excel in its respective role, with the CPU handling tasks like video editing and scientific simulations, and the GPU handling tasks like gaming and 
+Tokens: 128 | Stop: length
+----------------------------------------------------------------------
+
+REQUEST 5
+Prompt: What is 12 multiplied by 8? Answer briefly.
+Answer: 96.
+Tokens: 3 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 6
+Prompt: Explain why caching can improve program performance in three sentences.
+Answer: Caching can improve program performance by reducing the time it takes to execute a series of repetitive tasks, such as database queries or file I/O operations, by storing the results of these operations in a temporary storage location. This allows the program to access the cached results instead of re-executing the entire operation, resulting in significant speedups. By reducing the number of times the program needs to access external resources, caching can also help to prevent the "warm-up" phase of an application, where the program needs to initialize and prepare for use, and can lead to faster overall system performance.
+Tokens: 118 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 7
+Prompt: What does RAM stand for? Answer briefly.
+Answer: RAM stands for Random Access Memory.
+Tokens: 8 | Stop: eos
+----------------------------------------------------------------------
+
+REQUEST 8
+Prompt: Explain a race condition and give a short example.
+Answer: **What is a Race Condition?**
+
+A race condition is a situation in a concurrent programming or distributed system where the outcome of a program depends on the relative timing of the execution of multiple threads or processes. In other words, a race condition occurs when the order of execution of multiple threads or processes is not guaranteed, and the result of the program depends on the timing of their interactions.
+
+**Example:**
+
+Suppose we have two threads, `Thread A` and `Thread B`, that are executing concurrently. Thread A is incrementing a shared variable `count` every second, while Thread B is decrementing the same variable every second.
+Tokens: 128 | Stop: length
