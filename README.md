@@ -36,6 +36,8 @@ A later [eight-request fixed-batch demonstration](docs/validation-results/vista-
 
 Additional [longer-prompt checks](docs/validation-results/vista-long-prefill-20261110/README.md) found an unresolved numerical discrepancy: 23 of 24 comparisons passed, all 24 greedy tokens matched, but the 473-token prompt's initial logits exceeded the existing tolerance in 29 entries. The isolated run reproduced it. A follow-up full-versus-split diagnostic also found path sensitivity in Hugging Face itself. No inference math or tolerances were changed; short-prompt passing results do not establish universal numerical agreement.
 
+An additional [eight-prompt text-generation demo](docs/validation-results/vista-midpoint-text-demo-20261110/README.md) completed with 466 generated tokens in 1,037.02 ms (449.36 tokens/s in this single run). Six requests ended at EOS and two reached their 128-token output limits. The preserved prompt/answer transcript demonstrates end-to-end generation; it is not an independent numerical validation or repeated performance benchmark.
+
 ## Team ownership
 
 These responsibilities come from the committed [proposal](continuous-batching-project-proposal.pdf); this table maps them onto today's files rather than assigning new work. The owners should confirm any later team changes.

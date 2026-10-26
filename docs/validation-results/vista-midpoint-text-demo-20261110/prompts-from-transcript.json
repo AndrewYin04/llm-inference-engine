@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "prompt": "What is the capital of France? Answer in one sentence.",
+    "max_new_tokens": 32
+  },
+  {
+    "id": 2,
+    "prompt": "Explain what a mutex does in two sentences.",
+    "max_new_tokens": 96
+  },
+  {
+    "id": 3,
+    "prompt": "What does CPU stand for? Answer briefly.",
+    "max_new_tokens": 32
+  },
+  {
+    "id": 4,
+    "prompt": "Explain the difference between a CPU and a GPU in three sentences.",
+    "max_new_tokens": 128
+  },
+  {
+    "id": 5,
+    "prompt": "What is 12 multiplied by 8? Answer briefly.",
+    "max_new_tokens": 32
+  },
+  {
+    "id": 6,
+    "prompt": "Explain why caching can improve program performance in three sentences.",
+    "max_new_tokens": 128
+  },
+  {
+    "id": 7,
+    "prompt": "What does RAM stand for? Answer briefly.",
+    "max_new_tokens": 32
+  },
+  {
+    "id": 8,
+    "prompt": "Explain a race condition and give a short example.",
+    "max_new_tokens": 128
+  }
+]
