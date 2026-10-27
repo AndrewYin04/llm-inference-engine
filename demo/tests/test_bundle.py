@@ -18,16 +18,23 @@ class BundleTests(unittest.TestCase):
         import subprocess
         bundle = json.loads((ROOT / 'demo/dist/replay-bundle.json').read_text())
         g = bundle['generation']
-        base = 'docs/validation-results/vista-model-20261110/'
-        def committed(name):
-            return subprocess.check_output(['git', 'show', g['evidence_commit'] + ':' + base + name], cwd=ROOT, text=True)
-        expected = json.loads(committed('results.jsonl.summary.json'))
-        expected.pop('model_dir', None)
-        self.assertEqual(g['summary'], expected)
-        answers = [json.loads(line) for line in committed('answers.jsonl').splitlines() if line.strip()]
-        for original, displayed in zip(answers, g['requests'], strict=True):
-            for key, value in original.items():
-                self.assertEqual(displayed[key], value)
+        import csv
+        base = 'docs/validation-results/vista-fixed-batch-demo-20261110/'
+        raw = subprocess.check_output(
+            ['git', 'show', g['evidence_commit'] + ':' + base + 'timings-from-transcript.csv'],
+            cwd=ROOT, text=True,
+        )
+        for recorded, displayed in zip(csv.DictReader(raw.splitlines()), g['requests'], strict=True):
+            self.assertEqual(displayed['id'], int(recorded['id']))
+            self.assertEqual(displayed['queue_ms'], float(recorded['prefill_start_ms']))
+            self.assertEqual(displayed['ttft_ms'], float(recorded['first_token_ms']))
+            self.assertEqual(displayed['total_ms'], float(recorded['finish_ms']))
+            self.assertEqual(displayed['output_token_count'], int(recorded['output_tokens']))
+            self.assertNotIn('text', displayed)
+        transcript = bundle['text_sample']['requests']
+        self.assertEqual(len(transcript), 8)
+        self.assertEqual(sum(row['output_token_count'] for row in transcript), 466)
+        self.assertTrue(all('ttft_ms' not in row for row in transcript))
 
     def test_attention_evidence_is_exact(self):
         bundle = json.loads((ROOT / 'demo/dist/replay-bundle.json').read_text())
