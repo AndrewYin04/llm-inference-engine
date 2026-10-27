@@ -1,7 +1,9 @@
 """Build the static replay bundle from small, committed evidence files."""
 import argparse
+import csv
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -12,19 +14,52 @@ def git_file(ref, path):
     return subprocess.check_output(['git', 'show', f'{ref}:{path}'], cwd=ROOT).decode()
 
 
-def build(generation_ref='origin/feature/inference-baseline'):
-    base = 'docs/validation-results/vista-model-20261110/'
-    generation_commit = subprocess.check_output(['git', 'rev-parse', generation_ref], cwd=ROOT, text=True).strip()
-    prompts = json.loads(git_file(generation_ref, base + 'prompts.json'))
-    answers = [json.loads(line) for line in git_file(generation_ref, base + 'answers.jsonl').splitlines() if line.strip()]
-    summary = json.loads(git_file(generation_ref, base + 'results.jsonl.summary.json'))
+MIDPOINT_COMMIT = 'a96927744dec2061fd0cad63bd080092b3ad4047'
+TIMING_DIR = 'docs/validation-results/vista-fixed-batch-demo-20261110'
+TEXT_DIR = 'docs/validation-results/vista-midpoint-text-demo-20261110'
+GITHUB_TREE = 'https://github.com/AndrewYin04/llm-inference-engine/tree'
+
+
+def build(generation_ref=MIDPOINT_COMMIT):
+    commit = subprocess.check_output(['git', 'rev-parse', generation_ref], cwd=ROOT, text=True).strip()
+    timings = list(csv.DictReader(git_file(commit, TIMING_DIR + '/timings-from-transcript.csv').splitlines()))
+    terminal = git_file(commit, TEXT_DIR + '/terminal-output.txt')
+    token_count = sum(int(row['output_tokens']) for row in timings)
+    summary, = [
+        obj for match in re.finditer(r'^\{\n  "batch_size": .*?^\}', terminal, re.M | re.S)
+        if (obj := json.loads(match[0]))['output_tokens'] == token_count
+        and obj['requests'] == len(timings)
+    ]
     summary.pop('model_dir', None)
-    full = json.loads(git_file(generation_ref, 'docs/validation-results/vista-validation-20261110/model-reference.json'))
-    prompt_by_id = {row['id']: row for row in prompts}
+
     requests = []
-    for row in answers:
-        p = prompt_by_id[row['id']]
-        requests.append({**row, 'prompt': p['prompt'], 'max_new_tokens': p['max_new_tokens']})
+    for row in timings:
+        request_id = int(row['id'])
+        group = int(row['group'])
+        if group != len(requests) // summary['batch_size'] + 1:
+            raise ValueError('Unexpected fixed-batch group order')
+        start, first, finish = (float(row[key]) for key in ('prefill_start_ms', 'first_token_ms', 'finish_ms'))
+        requests.append({
+            'id': request_id,
+            'queue_ms': start,
+            'ttft_ms': first,
+            'prefill_ms': round(first - start, 2),
+            'total_ms': finish,
+            'output_token_count': int(row['output_tokens']),
+        })
+
+    transcript = git_file(commit, TEXT_DIR + '/demo-transcript.txt')
+    text_summary = json.loads(git_file(commit, TEXT_DIR + '/summary-from-transcript.json'))
+    text_prompts = {p['id']: p['prompt'] for p in json.loads(git_file(commit, TEXT_DIR + '/prompts-from-transcript.json'))}
+    answers = []
+    for match in re.finditer(r'^REQUEST (\d+)\nPrompt: ([^\n]*)\nAnswer: (.*?)\nTokens: (\d+) \| Stop: (eos|length)$', transcript, re.M | re.S):
+        request_id, prompt, answer, count, reason = match.groups()
+        if text_prompts[int(request_id)] != prompt:
+            raise ValueError('Prompt differs from the transcript')
+        answers.append({'id': int(request_id), 'prompt': prompt, 'text': answer,
+                        'output_token_count': int(count), 'finish_reason': reason})
+    if len(answers) != text_summary['requests'] or sum(r['output_token_count'] for r in answers) != text_summary['output_tokens']:
+        raise ValueError('Transcript answers disagree with the summary')
     directory = ROOT / 'docs/checkpoint-evidence/attention-20261110-142939'
     attention_raw = (directory / 'attention.json').read_bytes()
     attention = json.loads(attention_raw)
@@ -34,34 +69,29 @@ def build(generation_ref='origin/feature/inference-baseline'):
     return {
         'schema_version': 1,
         'generation': {
-            'title': 'Two requests. One GH200.',
+            'title': 'Eight requests, four slots',
             'recorded_date': '2026-11-10',
             'operator': 'Rayaan Hasan',
             'branch': 'feature/basic-gpu-inference',
-            'evidence_commit': generation_commit,
-            'tested_source': '084200f + RoPE correction c411fce',
-            'cache_layout': 'Paged KV cache',
+            'evidence_commit': commit,
+            'tested_source': 'Terminal transcript · build hash unavailable',
+            'cache_layout': 'Unverified for this run',
             'model': 'Llama 3.2 1B Instruct',
             'precision': 'BF16',
             'summary': summary,
-            'prefill_timing': {'clock': 'host_wall', 'warmup_controlled': False, 'startup_overhead_separated': False},
+            'prefill_timing': {'clock': 'host_wall', 'warmup_controlled': False},
             'requests': requests,
-            'reference': {
-                'status': full['status'],
-                'comparisons': len(full['comparisons']),
-                'greedy_matches': sum(bool(c['token_matches']) for c in full['comparisons']),
-                'max_absolute_error': max(c['max_absolute_error'] for c in full['comparisons']),
-                'rtol': 0.02, 'atol': 0.25,
-            },
-            'source_url': f'https://github.com/AndrewYin04/llm-inference-engine/tree/{generation_commit}/{base}',
+            'source_url': f'{GITHUB_TREE}/{commit}/{TIMING_DIR}',
             'notes': [
-                'Recorded execution replay, not a live connection to Vista.',
-                'Request phases are reconstructed from queue, prefill and completion timings. Decode includes waiting between decode steps.',
-                'Per-token timestamps were not recorded. Text is revealed at completion, not streamed at invented token times.',
-                'Prefill durations are host wall-clock calls, not isolated GPU compute. Initial CUDA setup, cuBLAS handle creation and model loading precede the run. Later first-use overhead is possible but unverified and was not separated.',
-                'One two-request smoke run. No controlled warmup or repeated throughput measurement; p95 is the slower request.',
-                'The tested build used three directly transferred RoPE-correction files; the original Git HEAD alone did not identify it.',
+                'Eight requests used the same short prompt, with alternating 8- and 128-token output limits.',
+                'The timeline uses the terminal timing table rounded to 0.01 ms. Slot assignments are reconstructed from the fixed groups and are logical request slots.',
+                'Decode spans include waits between steps. Prefill durations cover host wall-clock calls. The run did not isolate startup overhead.',
+                'One scheduling smoke run. A separate eight-prompt transcript provides text output without request timings.',
             ],
+        },
+        'text_sample': {
+            'requests': answers,
+            'source_url': f'{GITHUB_TREE}/{commit}/{TEXT_DIR}',
         },
         'attention': {
             'report': attention,
@@ -86,7 +116,7 @@ def build(generation_ref='origin/feature/inference-baseline'):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--generation-ref', default='origin/feature/inference-baseline')
+    parser.add_argument('--generation-ref', default=MIDPOINT_COMMIT)
     args = parser.parse_args()
     bundle = build(args.generation_ref)
     output = Path(__file__).resolve().parent / 'dist'

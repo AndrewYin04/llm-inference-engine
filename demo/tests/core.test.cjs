@@ -6,9 +6,9 @@ const bundle = require('../dist/replay-bundle.json');
 
 test('committed evidence remains internally consistent', () => {
   assert.equal(C.validateBundle(bundle), bundle);
-  assert.equal(bundle.generation.requests.length, 2);
-  assert.equal(bundle.generation.requests.reduce((n,r)=>n+r.output_tokens.length,0),72);
-  assert.equal(bundle.generation.summary.output_tokens,72);
+  assert.equal(bundle.generation.requests.length, 8);
+  assert.equal(bundle.generation.requests.reduce((n,r)=>n+C.outputCount(r),0),544);
+  assert.equal(bundle.generation.summary.output_tokens,544);
   assert.equal(bundle.attention.report.cases.length,6);
   assert.ok(bundle.attention.report.cases.every(c=>c.status==='passed' && c.cache_mismatches===0 && c.outside_tolerance===0));
 });
@@ -20,7 +20,24 @@ test('replay uses recorded phase boundaries and completion-only output', () => {
   assert.equal(C.phaseAt(r,r.total_ms),'completed');
   assert.equal(C.replayStats(bundle.generation.requests,r.total_ms-.0001).recordedTokensCompleted,0);
   assert.equal(C.replayStats(bundle.generation.requests,r.total_ms).recordedTokensCompleted,8);
-  assert.deepEqual(C.replayStats(bundle.generation.requests,bundle.generation.summary.elapsed_ms),{completed:2,active:0,queued:0,recordedTokensCompleted:72});
+  assert.deepEqual(C.replayStats(bundle.generation.requests,bundle.generation.summary.elapsed_ms),{completed:8,active:0,queued:0,recordedTokensCompleted:544});
+});
+test('four slots are shared by two fixed groups with a recorded idle interval', () => {
+  const generation = bundle.generation;
+  const capacity = C.batchCapacity(generation);
+  const groups = C.fixedGroups(generation.requests, capacity);
+  assert.equal(capacity, 4);
+  assert.deepEqual(groups.map(g => g.members.map(r => r.id)), [[1,2,3,4],[5,6,7,8]]);
+  const idle = C.idleWindow(groups, capacity);
+  assert.equal(idle.start, 82.79);
+  assert.equal(idle.end, 550.77);
+  assert.equal(idle.minimumFree, 2);
+  assert.deepEqual(C.replayStats(generation.requests, idle.snapshot),
+    {completed:2,active:2,queued:4,recordedTokensCompleted:16});
+  assert.equal(C.replayStats(generation.requests, groups[1].start).active, 1);
+  const budgets = generation.requests.map(C.outputCount);
+  assert.deepEqual(C.simulate(budgets, capacity, false, 9).slots, [null, 1, null, 3]);
+  assert.deepEqual(C.simulate(budgets, capacity, true, 9).slots, [4, 1, 5, 3]);
 });
 test('continuous replacement occurs at the next iteration boundary', () => {
   const budgets=[1,4,2];

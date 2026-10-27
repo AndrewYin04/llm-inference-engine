@@ -1,152 +1,166 @@
 {
   "schema_version": 1,
   "generation": {
-    "title": "Two requests. One GH200.",
+    "title": "Eight requests, four slots",
     "recorded_date": "2026-11-10",
     "operator": "Rayaan Hasan",
     "branch": "feature/basic-gpu-inference",
-    "evidence_commit": "71db311eaed89107073a62a015f14c875dc2e850",
-    "tested_source": "084200f + RoPE correction c411fce",
-    "cache_layout": "Paged KV cache",
+    "evidence_commit": "a96927744dec2061fd0cad63bd080092b3ad4047",
+    "tested_source": "Terminal transcript · build hash unavailable",
+    "cache_layout": "Unverified for this run",
     "model": "Llama 3.2 1B Instruct",
     "precision": "BF16",
     "summary": {
-      "batch_size": 2,
+      "batch_size": 4,
       "device": "NVIDIA GH200 120GB",
-      "elapsed_ms": 520.641497,
-      "load_ms": 1504.297449,
-      "output_tokens": 72,
-      "p95_total_ms": 520.604857,
+      "elapsed_ms": 1050.310741,
+      "load_ms": 461.717089,
+      "output_tokens": 544,
+      "p95_total_ms": 1050.292853,
       "prefill": "serial",
-      "requests": 2,
+      "requests": 8,
       "scheduler": "fixed_batch",
       "status": "completed",
-      "tokens_per_second": 138.29093611414535
+      "tokens_per_second": 517.9419563795549
     },
     "prefill_timing": {
       "clock": "host_wall",
-      "warmup_controlled": false,
-      "startup_overhead_separated": false
+      "warmup_controlled": false
     },
     "requests": [
       {
-        "decode_ms": 22.217382999999998,
-        "finish_reason": "eos",
         "id": 1,
-        "output_tokens": [
-          791,
-          6864,
-          315,
-          9822,
-          374,
-          12366,
-          13,
-          128009
-        ],
-        "prefill_ms": 269.824414,
-        "queue_ms": 0.139902,
-        "total_ms": 294.68731,
-        "ttft_ms": 269.964316,
-        "text": "The capital of France is Paris.",
-        "prompt": "What is the capital of France? Answer in one sentence.",
-        "max_new_tokens": 32
+        "queue_ms": 0.14,
+        "ttft_ms": 47.77,
+        "prefill_ms": 47.63,
+        "total_ms": 82.73,
+        "output_token_count": 8
       },
       {
-        "decode_ms": 248.05598600000002,
-        "finish_reason": "length",
         "id": 2,
-        "output_tokens": [
-          32,
-          31963,
-          320,
-          8846,
-          369,
-          330,
-          7129,
-          940,
-          42308,
-          909,
-          374,
-          264,
-          59012,
-          28694,
-          430,
-          6276,
-          1193,
-          832,
-          4617,
-          311,
-          2680,
-          264,
-          6222,
-          5211,
-          520,
-          264,
-          892,
-          11,
-          27252,
-          5361,
-          14906,
-          505,
-          75387,
-          449,
-          1855,
-          1023,
-          13,
-          3296,
-          38955,
-          264,
-          31963,
-          11,
-          264,
-          4617,
-          649,
-          6106,
-          430,
-          1202,
-          7677,
-          389,
-          264,
-          6222,
-          5211,
-          527,
-          25524,
-          323,
-          4617,
-          56219,
-          11,
-          27252,
-          828,
-          21948,
-          477,
-          1023
-        ],
-        "prefill_ms": 2.494027,
-        "queue_ms": 269.96598,
-        "total_ms": 520.604857,
-        "ttft_ms": 272.460007,
-        "text": "A mutex (short for \"mutual exclusion\") is a synchronization primitive that allows only one thread to access a shared resource at a time, preventing multiple threads from interfering with each other. By locking a mutex, a thread can ensure that its operations on a shared resource are atomic and thread-safe, preventing data corruption or other",
-        "prompt": "Explain what a mutex does in two sentences.",
-        "max_new_tokens": 64
+        "queue_ms": 47.77,
+        "ttft_ms": 50.26,
+        "prefill_ms": 2.49,
+        "total_ms": 550.74,
+        "output_token_count": 128
+      },
+      {
+        "id": 3,
+        "queue_ms": 50.26,
+        "ttft_ms": 52.72,
+        "prefill_ms": 2.46,
+        "total_ms": 82.79,
+        "output_token_count": 8
+      },
+      {
+        "id": 4,
+        "queue_ms": 52.72,
+        "ttft_ms": 55.21,
+        "prefill_ms": 2.49,
+        "total_ms": 550.77,
+        "output_token_count": 128
+      },
+      {
+        "id": 5,
+        "queue_ms": 550.78,
+        "ttft_ms": 553.24,
+        "prefill_ms": 2.46,
+        "total_ms": 581.37,
+        "output_token_count": 8
+      },
+      {
+        "id": 6,
+        "queue_ms": 553.24,
+        "ttft_ms": 555.7,
+        "prefill_ms": 2.46,
+        "total_ms": 1050.27,
+        "output_token_count": 128
+      },
+      {
+        "id": 7,
+        "queue_ms": 555.7,
+        "ttft_ms": 558.14,
+        "prefill_ms": 2.44,
+        "total_ms": 581.39,
+        "output_token_count": 8
+      },
+      {
+        "id": 8,
+        "queue_ms": 558.14,
+        "ttft_ms": 560.58,
+        "prefill_ms": 2.44,
+        "total_ms": 1050.29,
+        "output_token_count": 128
       }
     ],
-    "reference": {
-      "status": "passed",
-      "comparisons": 6,
-      "greedy_matches": 6,
-      "max_absolute_error": 0.25,
-      "rtol": 0.02,
-      "atol": 0.25
-    },
-    "source_url": "https://github.com/AndrewYin04/llm-inference-engine/tree/71db311eaed89107073a62a015f14c875dc2e850/docs/validation-results/vista-model-20261110/",
+    "source_url": "https://github.com/AndrewYin04/llm-inference-engine/tree/a96927744dec2061fd0cad63bd080092b3ad4047/docs/validation-results/vista-fixed-batch-demo-20261110",
     "notes": [
-      "Recorded execution replay, not a live connection to Vista.",
-      "Request phases are reconstructed from queue, prefill and completion timings. Decode includes waiting between decode steps.",
-      "Per-token timestamps were not recorded. Text is revealed at completion, not streamed at invented token times.",
-      "Prefill durations are host wall-clock calls, not isolated GPU compute. Initial CUDA setup, cuBLAS handle creation and model loading precede the run. Later first-use overhead is possible but unverified and was not separated.",
-      "One two-request smoke run. No controlled warmup or repeated throughput measurement; p95 is the slower request.",
-      "The tested build used three directly transferred RoPE-correction files; the original Git HEAD alone did not identify it."
+      "Eight requests used the same short prompt, with alternating 8- and 128-token output limits.",
+      "The timeline uses the terminal timing table rounded to 0.01 ms. Slot assignments are reconstructed from the fixed groups and are logical request slots.",
+      "Decode spans include waits between steps. Prefill durations cover host wall-clock calls. The run did not isolate startup overhead.",
+      "One scheduling smoke run. A separate eight-prompt transcript provides text output without request timings."
     ]
+  },
+  "text_sample": {
+    "requests": [
+      {
+        "id": 1,
+        "prompt": "What is the capital of France? Answer in one sentence.",
+        "text": "The capital of France is Paris.",
+        "output_token_count": 8,
+        "finish_reason": "eos"
+      },
+      {
+        "id": 2,
+        "prompt": "Explain what a mutex does in two sentences.",
+        "text": "A mutex, short for \"mutual exclusion,\" is a synchronization primitive that allows only one thread to access a shared resource at a time, preventing multiple threads from interfering with each other. By locking a mutex, a thread can ensure that its operations are atomic and thread-safe, preventing data corruption and other concurrency-related issues.",
+        "output_token_count": 65,
+        "finish_reason": "eos"
+      },
+      {
+        "id": 3,
+        "prompt": "What does CPU stand for? Answer briefly.",
+        "text": "CPU stands for Central Processing Unit.",
+        "output_token_count": 8,
+        "finish_reason": "eos"
+      },
+      {
+        "id": 4,
+        "prompt": "Explain the difference between a CPU and a GPU in three sentences.",
+        "text": "A CPU (Central Processing Unit) is the brain of a computer, responsible for executing instructions and performing calculations, while a GPU (Graphics Processing Unit) is a specialized electronic circuit designed to quickly manipulate and alter memory to accelerate the creation of images on a display device. In other words, a CPU is like a calculator, while a GPU is like a graphics artist, with the CPU handling general-purpose tasks and the GPU handling graphics and other computationally intensive tasks. This difference in function and design allows each to excel in its respective role, with the CPU handling tasks like video editing and scientific simulations, and the GPU handling tasks like gaming and ",
+        "output_token_count": 128,
+        "finish_reason": "length"
+      },
+      {
+        "id": 5,
+        "prompt": "What is 12 multiplied by 8? Answer briefly.",
+        "text": "96.",
+        "output_token_count": 3,
+        "finish_reason": "eos"
+      },
+      {
+        "id": 6,
+        "prompt": "Explain why caching can improve program performance in three sentences.",
+        "text": "Caching can improve program performance by reducing the time it takes to execute a series of repetitive tasks, such as database queries or file I/O operations, by storing the results of these operations in a temporary storage location. This allows the program to access the cached results instead of re-executing the entire operation, resulting in significant speedups. By reducing the number of times the program needs to access external resources, caching can also help to prevent the \"warm-up\" phase of an application, where the program needs to initialize and prepare for use, and can lead to faster overall system performance.",
+        "output_token_count": 118,
+        "finish_reason": "eos"
+      },
+      {
+        "id": 7,
+        "prompt": "What does RAM stand for? Answer briefly.",
+        "text": "RAM stands for Random Access Memory.",
+        "output_token_count": 8,
+        "finish_reason": "eos"
+      },
+      {
+        "id": 8,
+        "prompt": "Explain a race condition and give a short example.",
+        "text": "**What is a Race Condition?**\n\nA race condition is a situation in a concurrent programming or distributed system where the outcome of a program depends on the relative timing of the execution of multiple threads or processes. In other words, a race condition occurs when the order of execution of multiple threads or processes is not guaranteed, and the result of the program depends on the timing of their interactions.\n\n**Example:**\n\nSuppose we have two threads, `Thread A` and `Thread B`, that are executing concurrently. Thread A is incrementing a shared variable `count` every second, while Thread B is decrementing the same variable every second.",
+        "output_token_count": 128,
+        "finish_reason": "length"
+      }
+    ],
+    "source_url": "https://github.com/AndrewYin04/llm-inference-engine/tree/a96927744dec2061fd0cad63bd080092b3ad4047/docs/validation-results/vista-midpoint-text-demo-20261110"
   },
   "attention": {
     "report": {
