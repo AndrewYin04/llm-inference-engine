@@ -21,6 +21,8 @@ using json = nlohmann::json;
 using Bf16 = __nv_bfloat16;
 namespace k = kernels;
 constexpr std::size_t cache_bytes = k::cache_elements * sizeof(Bf16);
+// cuBLAS may not allocate during graph capture, so it gets a fixed workspace.
+constexpr std::size_t blas_workspace_bytes = 32 * 1024 * 1024;
 
 void check_cuda(cudaError_t status, const char* operation)
 {
@@ -87,6 +89,7 @@ struct ModelFile
     std::uint64_t data_bytes;
     std::map<std::string, std::uint64_t> offsets;
     float epsilon;
+    float rope_factor;
     std::vector<int> eos;
 
     explicit ModelFile(const std::filesystem::path& directory)
@@ -117,7 +120,9 @@ struct ModelFile
         const auto& rope = config.at("rope_scaling");
         require(rope.value("rope_type", rope.value("type", std::string())) == "llama3",
                 "expected Llama 3 RoPE scaling");
-        require(rope.at("factor").get<double>() == 8.0 && rope.at("low_freq_factor").get<double>() == 1.0 &&
+        rope_factor = rope.at("factor").get<float>();
+        require(std::isfinite(rope_factor) && rope_factor >= 1.0f, "invalid RoPE scaling factor");
+        require(rope.at("low_freq_factor").get<double>() == 1.0 &&
                     rope.at("high_freq_factor").get<double>() == 4.0 &&
                     rope.at("original_max_position_embeddings").get<int>() == 8192,
                 "unsupported RoPE scaling parameters");
@@ -234,12 +239,22 @@ struct Engine::State
     bool failed = false;
     std::string device;
     float epsilon;
+    float rope_factor;
     std::vector<int> eos;
     cublasHandle_t blas = nullptr;
     DeviceBuffer<unsigned char> weight_data;
     DeviceBuffer<Bf16> cache, hidden_state, normalized, query, key, value, attention_output, projected, gate, up,
         logits;
-    DeviceBuffer<int> gpu_tokens, gpu_slots, gpu_positions;
+    // tokens, slots, and positions packed back to back, rows entries each.
+    DeviceBuffer<int> gpu_indices, gpu_selected;
+    int* host_indices = nullptr;
+    int* host_selected = nullptr;
+    DeviceBuffer<unsigned char> blas_workspace;
+    bool return_logits = true;
+    bool use_graphs = false;
+    cudaStream_t stream = nullptr;
+    // graphs[rows] replays one decode step of that batch size.
+    std::array<cudaGraphExec_t, max_requests + 1> graphs{};
     const Bf16* embedding_weight = nullptr;
     const Bf16* final_norm = nullptr;
     std::array<LayerWeights, k::layers> weights{};
@@ -254,8 +269,17 @@ struct Engine::State
     ~State()
     {
         cudaDeviceSynchronize();
+        for (auto graph : graphs)
+            if (graph)
+                cudaGraphExecDestroy(graph);
         if (blas)
             cublasDestroy(blas);
+        if (stream)
+            cudaStreamDestroy(stream);
+        if (host_indices)
+            cudaFreeHost(host_indices);
+        if (host_selected)
+            cudaFreeHost(host_selected);
     }
 
     void check_owner() const
@@ -270,23 +294,25 @@ struct Engine::State
     {
         ModelFile model(directory);
         epsilon = model.epsilon;
+        rope_factor = model.rope_factor;
         eos = model.eos;
         int device_id = 0;
         check_cuda(cudaGetDevice(&device_id), "get CUDA device");
         cudaDeviceProp properties{};
         check_cuda(cudaGetDeviceProperties(&properties, device_id), "get CUDA device properties");
-        require(properties.major >= 8, "BF16 inference requires compute capability 8.0 or newer");
         device = properties.name;
         check_blas(cublasCreate(&blas), "create cuBLAS handle");
         check_blas(cublasSetMathMode(blas, CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION),
                    "set FP32 projection accumulation");
+        check_cuda(cudaStreamCreate(&stream), "create CUDA stream");
+        check_blas(cublasSetStream(blas, stream), "set cuBLAS stream");
         std::size_t free_bytes = 0, total_bytes = 0;
         check_cuda(cudaMemGetInfo(&free_bytes, &total_bytes), "get GPU memory budget");
         constexpr std::size_t rows = max_prompt_tokens;
         constexpr std::size_t workspace_bytes =
             sizeof(Bf16) *
                 (rows * (5 * k::hidden + 2 * k::kv_width + 2 * k::intermediate) + max_requests * vocabulary_size) +
-            sizeof(int) * 3 * rows;
+            sizeof(int) * (3 * rows + max_requests) + blas_workspace_bytes;
         constexpr std::size_t reserve_bytes = 64 * 1024 * 1024;
         require(model.data_bytes <= free_bytes && cache_bytes <= free_bytes - model.data_bytes &&
                     workspace_bytes + reserve_bytes <= free_bytes - model.data_bytes - cache_bytes,
@@ -332,9 +358,14 @@ struct Engine::State
         gate.allocate(rows * k::intermediate);
         up.allocate(rows * k::intermediate);
         logits.allocate(max_requests * vocabulary_size);
-        gpu_tokens.allocate(rows);
-        gpu_slots.allocate(rows);
-        gpu_positions.allocate(rows);
+        blas_workspace.allocate(blas_workspace_bytes);
+        check_blas(cublasSetWorkspace(blas, blas_workspace.data, blas_workspace_bytes), "set cuBLAS workspace");
+        gpu_indices.allocate(3 * rows);
+        gpu_selected.allocate(max_requests);
+        check_cuda(cudaMallocHost(reinterpret_cast<void**>(&host_indices), 3 * rows * sizeof(int)),
+                   "allocate pinned batch indices");
+        check_cuda(cudaMallocHost(reinterpret_cast<void**>(&host_selected), max_requests * sizeof(int)),
+                   "allocate pinned selected tokens");
     }
 
     int slot_for(RequestId id) const
@@ -354,43 +385,107 @@ struct Engine::State
                    "BF16 projection");
     }
 
+    // Enqueues one transformer pass over `rows` packed tokens on `stream`.
+    // Prefill projects only the final row to logits.
+    void enqueue_layers(int rows, bool prefill)
+    {
+        const int* gpu_tokens = gpu_indices.data;
+        const int* gpu_slots = gpu_indices.data + rows;
+        const int* gpu_positions = gpu_indices.data + 2 * rows;
+        k::embedding(gpu_tokens, embedding_weight, hidden_state.data, rows, stream);
+        for (int layer = 0; layer < k::layers; ++layer) {
+            const auto& w = weights[layer];
+            k::rms_norm(hidden_state.data, w.input_norm, normalized.data, rows, k::hidden, epsilon, stream);
+            project(normalized.data, w.query, query.data, rows, k::hidden, k::hidden);
+            project(normalized.data, w.key, key.data, rows, k::hidden, k::kv_width);
+            project(normalized.data, w.value, value.data, rows, k::hidden, k::kv_width);
+            k::rope(query.data, gpu_positions, rows, k::query_heads, rope_factor, stream);
+            k::rope(key.data, gpu_positions, rows, k::kv_heads, rope_factor, stream);
+            k::store_kv(key.data, value.data, cache.data, gpu_slots, gpu_positions, rows, layer, stream);
+            k::attention(query.data, cache.data, gpu_slots, gpu_positions, attention_output.data, rows, layer,
+                         stream);
+            project(attention_output.data, w.output, projected.data, rows, k::hidden, k::hidden);
+            k::residual(hidden_state.data, projected.data, rows, stream);
+            k::rms_norm(hidden_state.data, w.post_norm, normalized.data, rows, k::hidden, epsilon, stream);
+            project(normalized.data, w.gate, gate.data, rows, k::hidden, k::intermediate);
+            project(normalized.data, w.up, up.data, rows, k::hidden, k::intermediate);
+            k::silu_product(gate.data, up.data, rows, stream);
+            project(gate.data, w.down, projected.data, rows, k::intermediate, k::hidden);
+            k::residual(hidden_state.data, projected.data, rows, stream);
+        }
+        int output_rows = prefill ? 1 : rows;
+        const Bf16* last_hidden = hidden_state.data + (prefill ? (rows - 1) * k::hidden : 0);
+        k::rms_norm(last_hidden, final_norm, normalized.data, output_rows, k::hidden, epsilon, stream);
+        project(normalized.data, embedding_weight, logits.data, output_rows, k::hidden, vocabulary_size);
+    }
+
+    void upload_indices(int rows)
+    {
+        check_cuda(cudaMemcpyAsync(gpu_indices.data, host_indices, 3 * rows * sizeof(int), cudaMemcpyHostToDevice,
+                                   stream),
+                   "copy batch indices to GPU");
+    }
+
+    void enqueue_selection(int output_rows)
+    {
+        k::argmax(logits.data, gpu_selected.data, output_rows, vocabulary_size, stream);
+        check_cuda(cudaMemcpyAsync(host_selected, gpu_selected.data, output_rows * sizeof(int),
+                                   cudaMemcpyDeviceToHost, stream),
+                   "read selected tokens");
+    }
+
+    // Captures the whole decode step, including both host copies, once per
+    // batch size. Replays read the indices from the same pinned buffer.
+    cudaGraphExec_t decode_graph(int rows)
+    {
+        if (graphs[rows])
+            return graphs[rows];
+        cudaGraph_t graph = nullptr;
+        check_cuda(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal), "begin decode capture");
+        try {
+            upload_indices(rows);
+            enqueue_layers(rows, false);
+            enqueue_selection(rows);
+        } catch (...) {
+            cudaStreamEndCapture(stream, &graph);
+            if (graph)
+                cudaGraphDestroy(graph);
+            throw;
+        }
+        check_cuda(cudaStreamEndCapture(stream, &graph), "end decode capture");
+        cudaGraphExec_t exec = nullptr;
+        auto status = cudaGraphInstantiate(&exec, graph, 0);
+        cudaGraphDestroy(graph);
+        check_cuda(status, "instantiate decode graph");
+        graphs[rows] = exec;
+        return exec;
+    }
+
     std::vector<TokenOutput> forward(const std::vector<int>& tokens, const std::vector<int>& slots,
                                      const std::vector<int>& positions, bool prefill)
     {
         int rows = static_cast<int>(tokens.size());
-        gpu_tokens.upload(tokens.data(), tokens.size());
-        gpu_slots.upload(slots.data(), slots.size());
-        gpu_positions.upload(positions.data(), positions.size());
-        k::embedding(gpu_tokens.data, embedding_weight, hidden_state.data, rows);
-        for (int layer = 0; layer < k::layers; ++layer) {
-            const auto& w = weights[layer];
-            k::rms_norm(hidden_state.data, w.input_norm, normalized.data, rows, k::hidden, epsilon);
-            project(normalized.data, w.query, query.data, rows, k::hidden, k::hidden);
-            project(normalized.data, w.key, key.data, rows, k::hidden, k::kv_width);
-            project(normalized.data, w.value, value.data, rows, k::hidden, k::kv_width);
-            k::rope(query.data, gpu_positions.data, rows, k::query_heads);
-            k::rope(key.data, gpu_positions.data, rows, k::kv_heads);
-            k::store_kv(key.data, value.data, cache.data, gpu_slots.data, gpu_positions.data, rows, layer);
-            k::attention(query.data, cache.data, gpu_slots.data, gpu_positions.data, attention_output.data, rows,
-                         layer);
-            project(attention_output.data, w.output, projected.data, rows, k::hidden, k::hidden);
-            k::residual(hidden_state.data, projected.data, rows);
-            k::rms_norm(hidden_state.data, w.post_norm, normalized.data, rows, k::hidden, epsilon);
-            project(normalized.data, w.gate, gate.data, rows, k::hidden, k::intermediate);
-            project(normalized.data, w.up, up.data, rows, k::hidden, k::intermediate);
-            k::silu_product(gate.data, up.data, rows);
-            project(gate.data, w.down, projected.data, rows, k::intermediate, k::hidden);
-            k::residual(hidden_state.data, projected.data, rows);
-        }
+        // The previous step ended with a stream synchronization, so its copy
+        // from host_indices has finished and the buffer can be rewritten.
+        std::copy(tokens.begin(), tokens.end(), host_indices);
+        std::copy(slots.begin(), slots.end(), host_indices + rows);
+        std::copy(positions.begin(), positions.end(), host_indices + 2 * rows);
         int output_rows = prefill ? 1 : rows;
-        const Bf16* last_hidden = hidden_state.data + (prefill ? (rows - 1) * k::hidden : 0);
-        k::rms_norm(last_hidden, final_norm, normalized.data, output_rows, k::hidden, epsilon);
-        project(normalized.data, embedding_weight, logits.data, output_rows, k::hidden, vocabulary_size);
+        if (!prefill && use_graphs && !return_logits) {
+            check_cuda(cudaGraphLaunch(decode_graph(rows), stream), "launch decode graph");
+            return read_selected(output_rows);
+        }
+        upload_indices(rows);
+        enqueue_layers(rows, prefill);
+        if (!return_logits) {
+            enqueue_selection(output_rows);
+            return read_selected(output_rows);
+        }
         std::vector<Bf16> host_logits(static_cast<std::size_t>(output_rows) * vocabulary_size);
-        check_cuda(
-            cudaMemcpy(host_logits.data(), logits.data, host_logits.size() * sizeof(Bf16), cudaMemcpyDeviceToHost),
-            "read output logits");
-        check_cuda(cudaDeviceSynchronize(), "complete inference step");
+        check_cuda(cudaMemcpyAsync(host_logits.data(), logits.data, host_logits.size() * sizeof(Bf16),
+                                   cudaMemcpyDeviceToHost, stream),
+                   "read output logits");
+        check_cuda(cudaStreamSynchronize(stream), "complete inference step");
         std::vector<TokenOutput> outputs;
         outputs.reserve(output_rows);
         for (int row = 0; row < output_rows; ++row) {
@@ -407,10 +502,27 @@ struct Engine::State
         }
         return outputs;
     }
+
+    // Greedy selection without copying logits to the CPU. The kernel matches
+    // std::max_element on the BF16 values: ties choose the lowest token ID.
+    std::vector<TokenOutput> read_selected(int output_rows)
+    {
+        check_cuda(cudaStreamSynchronize(stream), "complete inference step");
+        std::vector<TokenOutput> outputs;
+        outputs.reserve(output_rows);
+        for (int row = 0; row < output_rows; ++row) {
+            if (host_selected[row] < 0)
+                throw std::runtime_error("inference produced a nonfinite logit");
+            outputs.push_back({host_selected[row], {}});
+        }
+        return outputs;
+    }
 };
 
-Engine::Engine(const std::filesystem::path& model_dir) : state(std::make_unique<State>())
+Engine::Engine(const std::filesystem::path& model_dir, EngineOptions options) : state(std::make_unique<State>())
 {
+    state->return_logits = options.return_logits;
+    state->use_graphs = options.cuda_graphs;
     state->load(model_dir);
 }
 
@@ -490,6 +602,18 @@ const std::vector<int>& Engine::eos_tokens() const
 const std::string& Engine::device_name() const
 {
     return state->device;
+}
+
+void Engine::set_return_logits(bool enabled)
+{
+    state->check_owner();
+    state->return_logits = enabled;
+}
+
+void Engine::set_cuda_graphs(bool enabled)
+{
+    state->check_owner();
+    state->use_graphs = enabled;
 }
 
 }
