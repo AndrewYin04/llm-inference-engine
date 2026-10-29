@@ -41,6 +41,7 @@ void contracts(Engine& engine)
     long_prompt[0] = 128000;
     auto short_first = engine.prefill(11, short_prompt);
     auto short_second = engine.decode_step({11}, {short_first.token}).at(0);
+    auto short_third = engine.decode_step({11}, {short_second.token}).at(0);
     engine.release(11);
     auto long_first = engine.prefill(22, long_prompt);
     auto long_second = engine.decode_step({22}, {long_first.token}).at(0);
@@ -77,6 +78,56 @@ void contracts(Engine& engine)
         same_output(output, short_second);
     for (auto id : ids)
         engine.release(id);
+
+    // Continuous batching admits a request while others are mid-decode. The
+    // new prefill must not disturb the running request's cache or tokens.
+    same_output(engine.prefill(5, short_prompt), short_first);
+    same_output(engine.decode_step({5}, {short_first.token}).at(0), short_second);
+    same_output(engine.prefill(6, long_prompt), long_first);
+    auto joined = engine.decode_step({5, 6}, {short_second.token, long_first.token});
+    same_output(joined.at(0), short_third);
+    same_output(joined.at(1), long_second);
+    engine.release(5);
+    engine.release(6);
+
+    // GPU greedy selection must choose the CPU argmax token.
+    engine.set_return_logits(false);
+    auto selected_first = engine.prefill(7, long_prompt);
+    auto selected_second = engine.decode_step({7}, {selected_first.token}).at(0);
+    engine.release(7);
+    engine.set_return_logits(true);
+    check(selected_first.logits.empty() && selected_second.logits.empty(), "GPU selection returned logits");
+    check(selected_first.token == long_first.token && selected_second.token == long_second.token,
+          "GPU selection differs from the CPU argmax");
+
+    // Replaying captured decode graphs must match direct kernel launches,
+    // including when the batch shrinks to a size captured earlier.
+    auto generate = [&](bool graphs) {
+        engine.set_return_logits(false);
+        engine.set_cuda_graphs(graphs);
+        std::vector<RequestId> batch = {40, 41, 42, 43};
+        std::vector<int> last, all;
+        for (auto id : batch)
+            last.push_back(engine.prefill(id, id % 2 ? long_prompt : short_prompt).token);
+        for (int step = 0; step < 6; ++step) {
+            if (step == 3) {
+                engine.release(batch.back());
+                batch.pop_back();
+                last.pop_back();
+            }
+            auto outputs = engine.decode_step(batch, last);
+            for (std::size_t i = 0; i < outputs.size(); ++i)
+                last[i] = outputs[i].token;
+            all.insert(all.end(), last.begin(), last.end());
+        }
+        for (auto id : batch)
+            engine.release(id);
+        engine.set_cuda_graphs(false);
+        engine.set_return_logits(true);
+        return all;
+    };
+    auto direct = generate(false);
+    check(generate(true) == direct && generate(true) == direct, "CUDA graph replay changed generated tokens");
     std::cout << "{\"status\":\"passed\"}\n";
 }
 
