@@ -1,0 +1,323 @@
+{
+  "metadata": {
+    "engine_sha256": "2e7f87816883c26c474c3fe47b3e73417983ba7167fc7530af5785abc9b5d6d8",
+    "requests_sha256": "36226be4bde85743724d20c61ab9d9664ecdb5a515879975679b8f153360660f",
+    "requests": 64,
+    "batch_size": 16,
+    "repeats": 3,
+    "seed": 37,
+    "arrival_rate_per_s": 0.0,
+    "fixed_batch_timeout_ms": null,
+    "ignore_eos": true,
+    "cuda_graphs": false,
+    "prompt_tokens": 7229,
+    "requested_output_tokens": 5571,
+    "measurement": "fresh process per run with in-process --warmup; model loading and warm-up excluded"
+  },
+  "by_policy": {
+    "fixed": {
+      "runs": 3,
+      "tokens_per_second": {
+        "median": 63.957894897522294,
+        "min": 63.94866133604994,
+        "max": 63.97538925043553
+      },
+      "p95_total_ms": {
+        "median": 83274.316482,
+        "min": 83251.480106,
+        "max": 83286.032923
+      },
+      "p50_total_ms": {
+        "median": 47416.002835,
+        "min": 47406.814926,
+        "max": 47426.104388
+      },
+      "p95_ttft_ms": {
+        "median": 71006.451222,
+        "min": 70987.84268,
+        "max": 71017.437403
+      },
+      "elapsed_ms": {
+        "median": 87104.180163,
+        "min": 87080.36114,
+        "max": 87116.757155
+      },
+      "decode_steps": {
+        "median": 872,
+        "min": 872,
+        "max": 872
+      },
+      "slot_occupancy": {
+        "median": 0.3947104357798165,
+        "min": 0.3947104357798165,
+        "max": 0.3947104357798165
+      },
+      "executor_busy_fraction": {
+        "median": 0.9999616200164708,
+        "min": 0.9999615979543928,
+        "max": 0.9999619508564335
+      },
+      "output_tokens": [
+        5571
+      ]
+    },
+    "continuous": {
+      "runs": 3,
+      "tokens_per_second": {
+        "median": 106.72765132557707,
+        "min": 106.66039126116031,
+        "max": 106.75464950808701
+      },
+      "p95_total_ms": {
+        "median": 50029.613437,
+        "min": 50017.28704,
+        "max": 50060.059187
+      },
+      "p50_total_ms": {
+        "median": 28246.33328,
+        "min": 28237.978508,
+        "max": 28263.734823
+      },
+      "p95_ttft_ms": {
+        "median": 34980.195679,
+        "min": 34967.936491,
+        "max": 35000.181591
+      },
+      "elapsed_ms": {
+        "median": 52198.281615,
+        "min": 52185.080703,
+        "max": 52231.197862
+      },
+      "decode_steps": {
+        "median": 419,
+        "min": 419,
+        "max": 419
+      },
+      "slot_occupancy": {
+        "median": 0.8214498806682577,
+        "min": 0.8214498806682577,
+        "max": 0.8214498806682577
+      },
+      "executor_busy_fraction": {
+        "median": 0.9999396146339908,
+        "min": 0.9999339050365835,
+        "max": 0.9999412706720386
+      },
+      "output_tokens": [
+        5571
+      ]
+    }
+  },
+  "verdict": {
+    "throughput_ratio": 1.6687173881595603,
+    "p95_latency_ratio": 0.6007808355630762,
+    "throughput_target_met": true,
+    "latency_target_met": true,
+    "simultaneous_requests": 16,
+    "requests_with_different_tokens": []
+  },
+  "measurements": {
+    "fixed": [
+      {
+        "run": "r1-fixed",
+        "tokens_per_second": 63.94866133604994,
+        "elapsed_ms": 87116.757155,
+        "output_tokens": 5571,
+        "p95_total_ms": 83286.032923,
+        "total_ms": {
+          "max": 87116.726857,
+          "mean": 45950.77529874999,
+          "p50": 47426.104388,
+          "p95": 83286.032923,
+          "p99": 87116.726857
+        },
+        "ttft_ms": {
+          "max": 71712.62047,
+          "mean": 36693.1345733125,
+          "p50": 26763.938635,
+          "p95": 71017.437403,
+          "p99": 71712.62047
+        },
+        "queue_ms": {
+          "max": 71640.61744,
+          "mean": 36506.870683187495,
+          "p50": 26689.479346,
+          "p95": 70606.388631,
+          "p99": 71640.61744
+        },
+        "decode_steps": 872,
+        "mean_decode_batch": 6.315366972477064,
+        "slot_occupancy": 0.3947104357798165,
+        "executor_busy_fraction": 0.9999619508564335,
+        "device": "NVIDIA GeForce GTX 1650 Ti"
+      },
+      {
+        "run": "r2-fixed",
+        "tokens_per_second": 63.957894897522294,
+        "elapsed_ms": 87104.180163,
+        "output_tokens": 5571,
+        "p95_total_ms": 83274.316482,
+        "total_ms": {
+          "max": 87104.153283,
+          "mean": 45942.66415843751,
+          "p50": 47416.002835,
+          "p95": 83274.316482,
+          "p99": 87104.153283
+        },
+        "ttft_ms": {
+          "max": 71700.810152,
+          "mean": 36686.543502781235,
+          "p50": 26760.255601,
+          "p95": 71006.451222,
+          "p99": 71700.810152
+        },
+        "queue_ms": {
+          "max": 71628.97912,
+          "mean": 36500.312267062494,
+          "p50": 26685.787602,
+          "p95": 70595.314466,
+          "p99": 71628.97912
+        },
+        "decode_steps": 872,
+        "mean_decode_batch": 6.315366972477064,
+        "slot_occupancy": 0.3947104357798165,
+        "executor_busy_fraction": 0.9999616200164708,
+        "device": "NVIDIA GeForce GTX 1650 Ti"
+      },
+      {
+        "run": "r3-fixed",
+        "tokens_per_second": 63.97538925043553,
+        "elapsed_ms": 87080.36114,
+        "output_tokens": 5571,
+        "p95_total_ms": 83251.480106,
+        "total_ms": {
+          "max": 87080.335064,
+          "mean": 45931.66048421874,
+          "p50": 47406.814926,
+          "p95": 83251.480106,
+          "p99": 87080.335064
+        },
+        "ttft_ms": {
+          "max": 71683.805889,
+          "mean": 36678.71560237501,
+          "p50": 26755.026293,
+          "p95": 70987.84268,
+          "p99": 71683.805889
+        },
+        "queue_ms": {
+          "max": 71611.981867,
+          "mean": 36492.49140760937,
+          "p50": 26680.638603,
+          "p95": 70577.49297,
+          "p99": 71611.981867
+        },
+        "decode_steps": 872,
+        "mean_decode_batch": 6.315366972477064,
+        "slot_occupancy": 0.3947104357798165,
+        "executor_busy_fraction": 0.9999615979543928,
+        "device": "NVIDIA GeForce GTX 1650 Ti"
+      }
+    ],
+    "continuous": [
+      {
+        "run": "r1-continuous",
+        "tokens_per_second": 106.72765132557707,
+        "elapsed_ms": 52198.281615,
+        "output_tokens": 5571,
+        "p95_total_ms": 50029.613437,
+        "total_ms": {
+          "max": 52198.264694,
+          "mean": 27431.54428434374,
+          "p50": 28246.33328,
+          "p95": 50029.613437,
+          "p99": 52198.264694
+        },
+        "ttft_ms": {
+          "max": 39988.870753,
+          "mean": 16681.860262218746,
+          "p50": 15224.099944,
+          "p95": 34980.195679,
+          "p99": 39988.870753
+        },
+        "queue_ms": {
+          "max": 39917.45545,
+          "mean": 16496.017259671877,
+          "p50": 15149.14321,
+          "p95": 34568.70471,
+          "p99": 39917.45545
+        },
+        "decode_steps": 419,
+        "mean_decode_batch": 13.143198090692124,
+        "slot_occupancy": 0.8214498806682577,
+        "executor_busy_fraction": 0.9999412706720386,
+        "device": "NVIDIA GeForce GTX 1650 Ti"
+      },
+      {
+        "run": "r2-continuous",
+        "tokens_per_second": 106.66039126116031,
+        "elapsed_ms": 52231.197862,
+        "output_tokens": 5571,
+        "p95_total_ms": 50060.059187,
+        "total_ms": {
+          "max": 52231.178621,
+          "mean": 27449.051759437498,
+          "p50": 28263.734823,
+          "p95": 50060.059187,
+          "p99": 52231.178621
+        },
+        "ttft_ms": {
+          "max": 40013.022525,
+          "mean": 16693.213948421875,
+          "p50": 15238.411049,
+          "p95": 35000.181591,
+          "p99": 40013.022525
+        },
+        "queue_ms": {
+          "max": 39941.450016,
+          "mean": 16507.312064609378,
+          "p50": 15163.865764,
+          "p95": 34588.10911,
+          "p99": 39941.450016
+        },
+        "decode_steps": 419,
+        "mean_decode_batch": 13.143198090692124,
+        "slot_occupancy": 0.8214498806682577,
+        "executor_busy_fraction": 0.9999396146339908,
+        "device": "NVIDIA GeForce GTX 1650 Ti"
+      },
+      {
+        "run": "r3-continuous",
+        "tokens_per_second": 106.75464950808701,
+        "elapsed_ms": 52185.080703,
+        "output_tokens": 5571,
+        "p95_total_ms": 50017.28704,
+        "total_ms": {
+          "max": 52185.063303,
+          "mean": 27424.302096125,
+          "p50": 28237.978508,
+          "p95": 50017.28704,
+          "p99": 52185.063303
+        },
+        "ttft_ms": {
+          "max": 39976.903957,
+          "mean": 16678.277713937503,
+          "p50": 15223.675726,
+          "p95": 34967.936491,
+          "p99": 39976.903957
+        },
+        "queue_ms": {
+          "max": 39905.361126,
+          "mean": 16492.450237828125,
+          "p50": 15149.252047,
+          "p95": 34557.140132,
+          "p99": 39905.361126
+        },
+        "decode_steps": 419,
+        "mean_decode_batch": 13.143198090692124,
+        "slot_occupancy": 0.8214498806682577,
+        "executor_busy_fraction": 0.9999339050365835,
+        "device": "NVIDIA GeForce GTX 1650 Ti"
+      }
+    ]
+  }
+}
