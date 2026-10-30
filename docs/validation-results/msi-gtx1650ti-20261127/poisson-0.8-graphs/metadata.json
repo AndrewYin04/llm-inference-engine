@@ -1,0 +1,15 @@
+{
+  "engine_sha256": "2e7f87816883c26c474c3fe47b3e73417983ba7167fc7530af5785abc9b5d6d8",
+  "requests_sha256": "25d52e604234b6b87efcb9fc95c69c5fcc56f7e9ddbc6d63b94c1b84ce5ddd1d",
+  "requests": 64,
+  "batch_size": 16,
+  "repeats": 3,
+  "seed": 37,
+  "arrival_rate_per_s": 0.8,
+  "fixed_batch_timeout_ms": 0.0,
+  "ignore_eos": true,
+  "cuda_graphs": true,
+  "prompt_tokens": 7779,
+  "requested_output_tokens": 4982,
+  "measurement": "fresh process per run with in-process --warmup; model loading and warm-up excluded"
+}
