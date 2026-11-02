@@ -1,8 +1,10 @@
 // Adapted from tiny-vllm (Apache-2.0); changed loader, ownership, request API, and inference flow.
 #include "engine.h"
+#include "gemm.h"
 #include "kernels.cuh"
 #include "json.hpp"
 
+#include <cublasLt.h>
 #include <cublas_v2.h>
 #include <algorithm>
 #include <array>
@@ -14,8 +16,32 @@
 #include <stdexcept>
 #include <thread>
 
+#if __has_include(<nvtx3/nvToolsExt.h>)
+#include <nvtx3/nvToolsExt.h>
+#define INFERENCE_NVTX 1
+#endif
+
 namespace inference {
 namespace {
+
+// Names a CPU time range in Nsight Systems traces; free without NVTX.
+struct Range
+{
+#ifdef INFERENCE_NVTX
+    explicit Range(const std::string& name)
+    {
+        nvtxRangePushA(name.c_str());
+    }
+    ~Range()
+    {
+        nvtxRangePop();
+    }
+#else
+    explicit Range(const std::string&) {}
+#endif
+    Range(const Range&) = delete;
+    Range& operator=(const Range&) = delete;
+};
 
 using json = nlohmann::json;
 using Bf16 = __nv_bfloat16;
@@ -28,12 +54,6 @@ void check_cuda(cudaError_t status, const char* operation)
 {
     if (status != cudaSuccess)
         throw std::runtime_error(std::string(operation) + ": " + cudaGetErrorString(status));
-}
-
-void check_blas(cublasStatus_t status, const char* operation)
-{
-    if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error(std::string(operation) + " failed with cuBLAS status " + std::to_string(status));
 }
 
 template <class T>
@@ -88,6 +108,7 @@ struct ModelFile
     std::uint64_t data_start;
     std::uint64_t data_bytes;
     std::map<std::string, std::uint64_t> offsets;
+    std::map<std::string, std::uint64_t> sizes;
     float epsilon;
     float rope_factor;
     std::vector<int> eos;
@@ -189,6 +210,7 @@ struct ModelFile
                         end - begin == elements * sizeof(Bf16),
                     name + " has invalid or truncated tensor data");
             offsets.emplace(name, begin);
+            sizes.emplace(name, end - begin);
             ranges.emplace_back(begin, end);
         }
         std::sort(ranges.begin(), ranges.end());
@@ -222,7 +244,7 @@ struct ModelFile
 
 struct LayerWeights
 {
-    const Bf16 *input_norm, *post_norm, *query, *key, *value, *output, *gate, *up, *down;
+    const Bf16 *input_norm, *post_norm, *qkv, *output, *gate_up, *down;
 };
 
 void validate_tokens(const std::vector<int>& tokens)
@@ -231,6 +253,40 @@ void validate_tokens(const std::vector<int>& tokens)
         require(token >= 0 && token < vocabulary_size, "token ID is outside the vocabulary");
 }
 
+// Operation classes for --op-timing.
+enum Op
+{
+    op_upload,
+    op_embedding,
+    op_norm,
+    op_projection,
+    op_rope,
+    op_kv_store,
+    op_attention,
+    op_residual,
+    op_activation,
+    op_output,
+    op_count
+};
+constexpr const char* op_names[op_count] = {"upload",   "embedding", "norm",     "projection", "rope",
+                                            "kv_store", "attention", "residual", "activation", "output"};
+
+}
+
+const char* to_string(AttentionKernel value)
+{
+    return value == AttentionKernel::naive ? "naive" : "fast";
+}
+const char* to_string(GemmMode value)
+{
+    return value == GemmMode::separate ? "separate"
+           : value == GemmMode::fused  ? "fused"
+           : value == GemmMode::lt     ? "lt"
+                                       : "custom";
+}
+const char* to_string(OutputMode value)
+{
+    return value == OutputMode::cpu ? "cpu" : value == OutputMode::gpu ? "gpu" : "fused";
 }
 
 struct Engine::State
@@ -241,25 +297,33 @@ struct Engine::State
     float epsilon;
     float rope_factor;
     std::vector<int> eos;
-    cublasHandle_t blas = nullptr;
-    DeviceBuffer<unsigned char> weight_data;
-    DeviceBuffer<Bf16> cache, hidden_state, normalized, query, key, value, attention_output, projected, gate, up,
-        logits;
-    // tokens, slots, and positions packed back to back, rows entries each.
-    DeviceBuffer<int> gpu_indices, gpu_selected;
+    EngineOptions options;
+    cudaStream_t stream = nullptr;
+    std::unique_ptr<Projector> projector;
+    DeviceBuffer<unsigned char> weight_data, blas_workspace;
+    DeviceBuffer<Bf16> cache, hidden_state, normalized, qkv, attention_output, projected, gate_up, logits, gathered,
+        gathered_norm;
+    // tokens, slots, positions, and gather rows packed back to back.
+    DeviceBuffer<int> gpu_indices, gpu_selected, block_tokens;
+    DeviceBuffer<float> block_values;
     int* host_indices = nullptr;
     int* host_selected = nullptr;
-    DeviceBuffer<unsigned char> blas_workspace;
-    bool return_logits = true;
-    bool use_graphs = false;
-    cudaStream_t stream = nullptr;
-    // graphs[rows] replays one decode step of that batch size.
-    std::array<cudaGraphExec_t, max_requests + 1> graphs{};
+    int logits_blocks = 0;
     const Bf16* embedding_weight = nullptr;
     const Bf16* final_norm = nullptr;
     std::array<LayerWeights, k::layers> weights{};
     std::array<RequestId, max_requests> ids;
     std::array<int, max_requests> lengths{};
+    // graphs[rows] replays a decode step of that batch size; captured lazily.
+    std::array<cudaGraphExec_t, max_requests + 1> graphs{};
+    EngineOptions graph_options;  // options the captured graphs were built with
+    bool capturing = false;
+    // Timing: one event pair per forward always, per operation with op_timing.
+    cudaEvent_t forward_begin = nullptr, forward_end = nullptr;
+    std::vector<cudaEvent_t> event_pool;
+    std::vector<std::pair<Op, std::size_t>> pending;  // (op, index of its begin event)
+    std::size_t events_used = 0;
+    EngineTimes times;
 
     State()
     {
@@ -269,17 +333,29 @@ struct Engine::State
     ~State()
     {
         cudaDeviceSynchronize();
-        for (auto graph : graphs)
-            if (graph)
-                cudaGraphExecDestroy(graph);
-        if (blas)
-            cublasDestroy(blas);
+        destroy_graphs();
+        for (auto event : event_pool)
+            cudaEventDestroy(event);
+        if (forward_begin)
+            cudaEventDestroy(forward_begin);
+        if (forward_end)
+            cudaEventDestroy(forward_end);
+        projector.reset();
         if (stream)
             cudaStreamDestroy(stream);
         if (host_indices)
             cudaFreeHost(host_indices);
         if (host_selected)
             cudaFreeHost(host_selected);
+    }
+
+    void destroy_graphs()
+    {
+        for (auto& graph : graphs)
+            if (graph) {
+                cudaGraphExecDestroy(graph);
+                graph = nullptr;
+            }
     }
 
     void check_owner() const
@@ -290,6 +366,18 @@ struct Engine::State
             throw std::runtime_error("Engine cannot continue after a GPU failure");
     }
 
+    void set_options(const EngineOptions& next)
+    {
+        require(!(next.cuda_graphs && next.output == OutputMode::cpu),
+                "CUDA graphs need GPU token selection (--output gpu or fused)");
+        if (next.attention != graph_options.attention || next.fused_norm != graph_options.fused_norm ||
+            next.gemm != graph_options.gemm || next.output != graph_options.output)
+            destroy_graphs();
+        options = next;
+    }
+
+    // Lays the weights out so each layer's query/key/value and gate/up matrices
+    // are adjacent: one buffer then serves both separate and fused projections.
     void load(const std::filesystem::path& directory)
     {
         ModelFile model(directory);
@@ -301,68 +389,100 @@ struct Engine::State
         cudaDeviceProp properties{};
         check_cuda(cudaGetDeviceProperties(&properties, device_id), "get CUDA device properties");
         device = properties.name;
-        check_blas(cublasCreate(&blas), "create cuBLAS handle");
-        check_blas(cublasSetMathMode(blas, CUBLAS_MATH_DISALLOW_REDUCED_PRECISION_REDUCTION),
-                   "set FP32 projection accumulation");
         check_cuda(cudaStreamCreate(&stream), "create CUDA stream");
-        check_blas(cublasSetStream(blas, stream), "set cuBLAS stream");
+        check_cuda(cudaEventCreate(&forward_begin), "create timing event");
+        check_cuda(cudaEventCreate(&forward_end), "create timing event");
+
+        std::vector<std::string> order = {"model.embed_tokens.weight", "model.norm.weight"};
+        for (int layer = 0; layer < k::layers; ++layer) {
+            auto prefix = "model.layers." + std::to_string(layer) + ".";
+            for (const char* name : {"input_layernorm", "post_attention_layernorm", "self_attn.q_proj",
+                                     "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj", "mlp.gate_proj",
+                                     "mlp.up_proj", "mlp.down_proj"})
+                order.push_back(prefix + name + ".weight");
+        }
+        std::map<std::string, std::uint64_t> placed;
+        std::uint64_t total = 0;
+        for (const auto& name : order) {
+            // Adjacent pairs stay contiguous; matrix sizes are multiples of 256 bytes.
+            total = (total + 255) / 256 * 256;
+            placed[name] = total;
+            total += model.sizes.at(name);
+        }
+        const bool contiguous = [&] {
+            for (int layer = 0; layer < k::layers; ++layer) {
+                auto prefix = "model.layers." + std::to_string(layer) + ".";
+                auto at = [&](const char* name) { return placed.at(prefix + name + ".weight"); };
+                auto size = [&](const char* name) { return model.sizes.at(prefix + name + ".weight"); };
+                if (at("self_attn.k_proj") != at("self_attn.q_proj") + size("self_attn.q_proj") ||
+                    at("self_attn.v_proj") != at("self_attn.k_proj") + size("self_attn.k_proj") ||
+                    at("mlp.up_proj") != at("mlp.gate_proj") + size("mlp.gate_proj"))
+                    return false;
+            }
+            return true;
+        }();
+        require(contiguous, "fused weight layout is not contiguous");
+
         std::size_t free_bytes = 0, total_bytes = 0;
         check_cuda(cudaMemGetInfo(&free_bytes, &total_bytes), "get GPU memory budget");
         constexpr std::size_t rows = max_prompt_tokens;
-        constexpr std::size_t workspace_bytes =
-            sizeof(Bf16) *
-                (rows * (5 * k::hidden + 2 * k::kv_width + 2 * k::intermediate) + max_requests * vocabulary_size) +
-            sizeof(int) * (3 * rows + max_requests) + blas_workspace_bytes;
+        logits_blocks = k::logits_argmax_blocks();
+        const std::size_t workspace_bytes =
+            sizeof(Bf16) * (rows * (3 * k::hidden + k::qkv_width + k::gate_up_width) +
+                            max_requests * (vocabulary_size + 2 * k::hidden)) +
+            sizeof(int) * (4 * rows + max_requests * (1 + logits_blocks)) +
+            sizeof(float) * max_requests * logits_blocks + blas_workspace_bytes;
         constexpr std::size_t reserve_bytes = 64 * 1024 * 1024;
-        require(model.data_bytes <= free_bytes && cache_bytes <= free_bytes - model.data_bytes &&
-                    workspace_bytes + reserve_bytes <= free_bytes - model.data_bytes - cache_bytes,
+        require(total <= free_bytes && cache_bytes <= free_bytes - total &&
+                    workspace_bytes + reserve_bytes <= free_bytes - total - cache_bytes,
                 "not enough free GPU memory for weights, KV cache, and workspace");
-        weight_data.allocate(static_cast<std::size_t>(model.data_bytes));
+        weight_data.allocate(static_cast<std::size_t>(total));
         std::ifstream file(model.path, std::ios::binary);
         if (!file)
             throw std::runtime_error("cannot reopen model.safetensors");
-        file.seekg(static_cast<std::streamoff>(model.data_start));
-        std::vector<unsigned char> chunk(16 * 1024 * 1024);
-        for (std::uint64_t offset = 0; offset < model.data_bytes;) {
-            auto count = std::min<std::uint64_t>(chunk.size(), model.data_bytes - offset);
-            file.read(reinterpret_cast<char*>(chunk.data()), static_cast<std::streamsize>(count));
+        std::vector<char> staging;
+        for (const auto& name : order) {
+            auto bytes = model.sizes.at(name);
+            staging.resize(static_cast<std::size_t>(bytes));
+            file.seekg(static_cast<std::streamoff>(model.data_start + model.offsets.at(name)));
+            file.read(staging.data(), static_cast<std::streamsize>(bytes));
             if (!file)
-                throw std::runtime_error("truncated model data while loading");
-            check_cuda(cudaMemcpy(weight_data.data + offset, chunk.data(), static_cast<std::size_t>(count),
+                throw std::runtime_error("truncated model data while loading " + name);
+            check_cuda(cudaMemcpy(weight_data.data + placed.at(name), staging.data(), static_cast<std::size_t>(bytes),
                                   cudaMemcpyHostToDevice),
                        "load model weights");
-            offset += count;
         }
         auto tensor = [&](const std::string& name) {
-            return reinterpret_cast<const Bf16*>(weight_data.data + model.offsets.at(name));
+            return reinterpret_cast<const Bf16*>(weight_data.data + placed.at(name));
         };
         embedding_weight = tensor("model.embed_tokens.weight");
         final_norm = tensor("model.norm.weight");
         for (int layer = 0; layer < k::layers; ++layer) {
             auto prefix = "model.layers." + std::to_string(layer) + ".";
-            weights[layer] = {
-                tensor(prefix + "input_layernorm.weight"),  tensor(prefix + "post_attention_layernorm.weight"),
-                tensor(prefix + "self_attn.q_proj.weight"), tensor(prefix + "self_attn.k_proj.weight"),
-                tensor(prefix + "self_attn.v_proj.weight"), tensor(prefix + "self_attn.o_proj.weight"),
-                tensor(prefix + "mlp.gate_proj.weight"),    tensor(prefix + "mlp.up_proj.weight"),
-                tensor(prefix + "mlp.down_proj.weight")};
+            weights[layer] = {tensor(prefix + "input_layernorm.weight"),
+                              tensor(prefix + "post_attention_layernorm.weight"),
+                              tensor(prefix + "self_attn.q_proj.weight"),
+                              tensor(prefix + "self_attn.o_proj.weight"),
+                              tensor(prefix + "mlp.gate_proj.weight"),
+                              tensor(prefix + "mlp.down_proj.weight")};
         }
         cache.allocate(k::cache_elements);
         hidden_state.allocate(rows * k::hidden);
         normalized.allocate(rows * k::hidden);
-        query.allocate(rows * k::hidden);
-        key.allocate(rows * k::kv_width);
-        value.allocate(rows * k::kv_width);
+        qkv.allocate(rows * k::qkv_width);
         attention_output.allocate(rows * k::hidden);
         projected.allocate(rows * k::hidden);
-        gate.allocate(rows * k::intermediate);
-        up.allocate(rows * k::intermediate);
+        gate_up.allocate(rows * k::gate_up_width);
         logits.allocate(max_requests * vocabulary_size);
+        gathered.allocate(max_requests * k::hidden);
+        gathered_norm.allocate(max_requests * k::hidden);
         blas_workspace.allocate(blas_workspace_bytes);
-        check_blas(cublasSetWorkspace(blas, blas_workspace.data, blas_workspace_bytes), "set cuBLAS workspace");
-        gpu_indices.allocate(3 * rows);
+        projector = std::make_unique<Projector>(stream, blas_workspace.data, blas_workspace_bytes);
+        gpu_indices.allocate(4 * rows);
         gpu_selected.allocate(max_requests);
-        check_cuda(cudaMallocHost(reinterpret_cast<void**>(&host_indices), 3 * rows * sizeof(int)),
+        block_tokens.allocate(max_requests * logits_blocks);
+        block_values.allocate(max_requests * logits_blocks);
+        check_cuda(cudaMallocHost(reinterpret_cast<void**>(&host_indices), 4 * rows * sizeof(int)),
                    "allocate pinned batch indices");
         check_cuda(cudaMallocHost(reinterpret_cast<void**>(&host_selected), max_requests * sizeof(int)),
                    "allocate pinned selected tokens");
@@ -376,153 +496,354 @@ struct Engine::State
         return static_cast<int>(found - ids.begin());
     }
 
-    void project(const Bf16* input, const Bf16* weight, Bf16* output, int rows, int input_width, int output_width)
+    // ------------------------------------------------------------ timing
+
+    template <class Work>
+    void timed(Op op, Work&& work)
     {
-        float alpha = 1.0f, beta = 0.0f;
-        check_blas(cublasGemmEx(blas, CUBLAS_OP_T, CUBLAS_OP_N, output_width, rows, input_width, &alpha, weight,
-                                CUDA_R_16BF, input_width, input, CUDA_R_16BF, input_width, &beta, output, CUDA_R_16BF,
-                                output_width, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT),
-                   "BF16 projection");
+        if (!options.op_timing || capturing) {
+            work();
+            return;
+        }
+        if (events_used + 2 > event_pool.size())
+            for (int i = 0; i < 64; ++i) {
+                cudaEvent_t event;
+                check_cuda(cudaEventCreate(&event), "create timing event");
+                event_pool.push_back(event);
+            }
+        check_cuda(cudaEventRecord(event_pool[events_used], stream), "record timing event");
+        work();
+        check_cuda(cudaEventRecord(event_pool[events_used + 1], stream), "record timing event");
+        pending.emplace_back(op, events_used);
+        events_used += 2;
     }
 
-    // Enqueues one transformer pass over `rows` packed tokens on `stream`.
-    // Prefill projects only the final row to logits.
-    void enqueue_layers(int rows, bool prefill)
+    // Called after the stream synchronized.
+    void collect_times(bool prefill, int rows)
     {
-        const int* gpu_tokens = gpu_indices.data;
-        const int* gpu_slots = gpu_indices.data + rows;
-        const int* gpu_positions = gpu_indices.data + 2 * rows;
-        k::embedding(gpu_tokens, embedding_weight, hidden_state.data, rows, stream);
+        float elapsed = 0;
+        check_cuda(cudaEventElapsedTime(&elapsed, forward_begin, forward_end), "read forward time");
+        auto& phase = prefill ? times.prefill : times.decode;
+        phase.gpu_ms += elapsed;
+        phase.calls += 1;
+        phase.rows += rows;
+        for (auto [op, index] : pending) {
+            float ms = 0;
+            check_cuda(cudaEventElapsedTime(&ms, event_pool[index], event_pool[index + 1]), "read op time");
+            phase.op_ms[op_names[op]] += ms;
+        }
+        pending.clear();
+        events_used = 0;
+    }
+
+    // ------------------------------------------------------------ projections
+
+    // output[rows, n] (row stride ldc) = input[rows, k] (row stride lda) * weight[n, k]^T
+    void project(const Bf16* input, int lda, const Bf16* weight, Bf16* output, int ldc, int rows, int k, int n)
+    {
+        projector->capturing = capturing;
+        const auto backend = options.gemm == GemmMode::lt       ? Projector::Backend::lt
+                             : options.gemm == GemmMode::custom ? Projector::Backend::custom
+                                                                : Projector::Backend::gemm_ex;
+        projector->project(backend, input, lda, weight, output, ldc, rows, k, n);
+    }
+
+    // ------------------------------------------------------------ forward pass
+
+    const int* gpu_tokens() const { return gpu_indices.data; }
+
+    // Enqueues the transformer layers over `rows` packed tokens. Afterwards the
+    // last residual stream is in hidden_state; with fused norms, `normalized`
+    // also holds the final RMSNorm of every row.
+    void enqueue_layers(int rows, int max_length)
+    {
+        const int* slots = gpu_indices.data + rows;
+        const int* positions = gpu_indices.data + 2 * rows;
+        const bool fast_attention = options.attention == AttentionKernel::fast;
+        const bool fused = options.fused_norm;
+        Bf16* query = qkv.data;
+        Bf16* key = qkv.data + k::hidden;
+        Bf16* value = key + k::kv_width;
+        timed(op_embedding, [&] { k::embedding(gpu_tokens(), embedding_weight, hidden_state.data, rows, stream); });
+        if (fused)
+            timed(op_norm, [&] {
+                k::rms_norm_fast(hidden_state.data, weights[0].input_norm, normalized.data, rows, epsilon, stream);
+            });
         for (int layer = 0; layer < k::layers; ++layer) {
             const auto& w = weights[layer];
-            k::rms_norm(hidden_state.data, w.input_norm, normalized.data, rows, k::hidden, epsilon, stream);
-            project(normalized.data, w.query, query.data, rows, k::hidden, k::hidden);
-            project(normalized.data, w.key, key.data, rows, k::hidden, k::kv_width);
-            project(normalized.data, w.value, value.data, rows, k::hidden, k::kv_width);
-            k::rope(query.data, gpu_positions, rows, k::query_heads, rope_factor, stream);
-            k::rope(key.data, gpu_positions, rows, k::kv_heads, rope_factor, stream);
-            k::store_kv(key.data, value.data, cache.data, gpu_slots, gpu_positions, rows, layer, stream);
-            k::attention(query.data, cache.data, gpu_slots, gpu_positions, attention_output.data, rows, layer,
-                         stream);
-            project(attention_output.data, w.output, projected.data, rows, k::hidden, k::hidden);
-            k::residual(hidden_state.data, projected.data, rows, stream);
-            k::rms_norm(hidden_state.data, w.post_norm, normalized.data, rows, k::hidden, epsilon, stream);
-            project(normalized.data, w.gate, gate.data, rows, k::hidden, k::intermediate);
-            project(normalized.data, w.up, up.data, rows, k::hidden, k::intermediate);
-            k::silu_product(gate.data, up.data, rows, stream);
-            project(gate.data, w.down, projected.data, rows, k::intermediate, k::hidden);
-            k::residual(hidden_state.data, projected.data, rows, stream);
+            if (!fused)
+                timed(op_norm, [&] {
+                    k::rms_norm(hidden_state.data, w.input_norm, normalized.data, rows, k::hidden, epsilon, stream);
+                });
+            timed(op_projection, [&] {
+                if (options.gemm == GemmMode::separate) {
+                    project(normalized.data, k::hidden, w.qkv, query, k::qkv_width, rows, k::hidden, k::hidden);
+                    project(normalized.data, k::hidden, w.qkv + k::hidden * k::hidden, key, k::qkv_width, rows,
+                            k::hidden, k::kv_width);
+                    project(normalized.data, k::hidden, w.qkv + (k::hidden + k::kv_width) * k::hidden, value,
+                            k::qkv_width, rows, k::hidden, k::kv_width);
+                } else {
+                    project(normalized.data, k::hidden, w.qkv, qkv.data, k::qkv_width, rows, k::hidden, k::qkv_width);
+                }
+            });
+            timed(op_rope, [&] {
+                if (fused) {
+                    k::rope_qk(qkv.data, k::qkv_width, positions, rows, rope_factor, stream);
+                } else {
+                    k::rope(query, k::qkv_width, positions, rows, k::query_heads, rope_factor, stream);
+                    k::rope(key, k::qkv_width, positions, rows, k::kv_heads, rope_factor, stream);
+                }
+            });
+            timed(op_kv_store, [&] {
+                if (fast_attention)
+                    k::store_kv_fast(key, value, k::qkv_width, cache.data, slots, positions, rows, layer, stream);
+                else
+                    k::store_kv(key, value, k::qkv_width, cache.data, slots, positions, rows, layer, stream);
+            });
+            timed(op_attention, [&] {
+                if (fast_attention)
+                    k::attention_fast(query, k::qkv_width, cache.data, slots, positions, attention_output.data, rows,
+                                      layer, max_length, stream);
+                else
+                    k::attention(query, k::qkv_width, cache.data, slots, positions, attention_output.data, rows,
+                                 layer, stream);
+            });
+            timed(op_projection, [&] {
+                project(attention_output.data, k::hidden, w.output, projected.data, k::hidden, rows, k::hidden,
+                        k::hidden);
+            });
+            if (fused) {
+                timed(op_residual, [&] {
+                    k::add_rms_norm(hidden_state.data, projected.data, w.post_norm, normalized.data, rows, epsilon,
+                                    stream);
+                });
+            } else {
+                timed(op_residual, [&] { k::residual(hidden_state.data, projected.data, rows, stream); });
+                timed(op_norm, [&] {
+                    k::rms_norm(hidden_state.data, w.post_norm, normalized.data, rows, k::hidden, epsilon, stream);
+                });
+            }
+            timed(op_projection, [&] {
+                if (options.gemm == GemmMode::separate) {
+                    project(normalized.data, k::hidden, w.gate_up, gate_up.data, k::gate_up_width, rows, k::hidden,
+                            k::intermediate);
+                    project(normalized.data, k::hidden, w.gate_up + static_cast<std::size_t>(k::intermediate) * k::hidden,
+                            gate_up.data + k::intermediate, k::gate_up_width, rows, k::hidden, k::intermediate);
+                } else {
+                    project(normalized.data, k::hidden, w.gate_up, gate_up.data, k::gate_up_width, rows, k::hidden,
+                            k::gate_up_width);
+                }
+            });
+            timed(op_activation, [&] {
+                if (fused)
+                    k::silu_product_fast(gate_up.data, k::gate_up_width, rows, stream);
+                else
+                    k::silu_product(gate_up.data, gate_up.data + k::intermediate, k::gate_up_width, rows, stream);
+            });
+            timed(op_projection, [&] {
+                project(gate_up.data, k::gate_up_width, w.down, projected.data, k::hidden, rows, k::intermediate,
+                        k::hidden);
+            });
+            if (fused) {
+                // The next layer's input norm, or the final norm after the last layer.
+                const Bf16* next = layer + 1 < k::layers ? weights[layer + 1].input_norm : final_norm;
+                timed(op_residual, [&] {
+                    k::add_rms_norm(hidden_state.data, projected.data, next, normalized.data, rows, epsilon, stream);
+                });
+            } else {
+                timed(op_residual, [&] { k::residual(hidden_state.data, projected.data, rows, stream); });
+            }
         }
-        int output_rows = prefill ? 1 : rows;
-        const Bf16* last_hidden = hidden_state.data + (prefill ? (rows - 1) * k::hidden : 0);
-        k::rms_norm(last_hidden, final_norm, normalized.data, output_rows, k::hidden, epsilon, stream);
-        project(normalized.data, embedding_weight, logits.data, output_rows, k::hidden, vocabulary_size);
     }
 
-    void upload_indices(int rows)
+    // Final norm, logits, and token selection for `outputs` rows. `last_rows`
+    // (on the GPU after the indices) selects them when they are not all rows.
+    // Returns the BF16 activations fed to the output projection.
+    void enqueue_output(int rows, int outputs, const int* last_rows, bool single_last_row)
     {
-        check_cuda(cudaMemcpyAsync(gpu_indices.data, host_indices, 3 * rows * sizeof(int), cudaMemcpyHostToDevice,
-                                   stream),
-                   "copy batch indices to GPU");
+        timed(op_output, [&] {
+            const Bf16* x = nullptr;
+            if (options.fused_norm) {
+                if (single_last_row) {
+                    x = normalized.data + static_cast<std::size_t>(rows - 1) * k::hidden;
+                } else if (last_rows) {
+                    k::gather_rows(normalized.data, last_rows, gathered.data, outputs, k::hidden, stream);
+                    x = gathered.data;
+                } else {
+                    x = normalized.data;
+                }
+            } else {
+                const Bf16* source = hidden_state.data;
+                if (single_last_row) {
+                    source = hidden_state.data + static_cast<std::size_t>(rows - 1) * k::hidden;
+                } else if (last_rows) {
+                    k::gather_rows(hidden_state.data, last_rows, gathered.data, outputs, k::hidden, stream);
+                    source = gathered.data;
+                }
+                k::rms_norm(source, final_norm, gathered_norm.data, outputs, k::hidden, epsilon, stream);
+                x = gathered_norm.data;
+            }
+            if (options.output == OutputMode::fused) {
+                k::logits_argmax(x, embedding_weight, outputs, vocabulary_size, block_values.data, block_tokens.data,
+                                 logits_blocks, gpu_selected.data, stream);
+            } else {
+                project(x, k::hidden, embedding_weight, logits.data, vocabulary_size, outputs, k::hidden,
+                        vocabulary_size);
+                if (options.output == OutputMode::gpu)
+                    k::argmax(logits.data, gpu_selected.data, outputs, vocabulary_size, stream);
+            }
+            if (options.output != OutputMode::cpu)
+                check_cuda(cudaMemcpyAsync(host_selected, gpu_selected.data, outputs * sizeof(int),
+                                           cudaMemcpyDeviceToHost, stream),
+                           "read selected tokens");
+        });
     }
 
-    void enqueue_selection(int output_rows)
+    void upload_indices(int count)
     {
-        k::argmax(logits.data, gpu_selected.data, output_rows, vocabulary_size, stream);
-        check_cuda(cudaMemcpyAsync(host_selected, gpu_selected.data, output_rows * sizeof(int),
-                                   cudaMemcpyDeviceToHost, stream),
-                   "read selected tokens");
+        timed(op_upload, [&] {
+            check_cuda(cudaMemcpyAsync(gpu_indices.data, host_indices, count * sizeof(int), cudaMemcpyHostToDevice,
+                                       stream),
+                       "copy batch indices to GPU");
+        });
     }
 
-    // Captures the whole decode step, including both host copies, once per
-    // batch size. Replays read the indices from the same pinned buffer.
-    cudaGraphExec_t decode_graph(int rows)
+    // Captures a decode step of `rows` requests, both host copies included.
+    void capture_decode(int rows)
     {
-        if (graphs[rows])
-            return graphs[rows];
         cudaGraph_t graph = nullptr;
         check_cuda(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal), "begin decode capture");
+        capturing = true;
         try {
-            upload_indices(rows);
-            enqueue_layers(rows, false);
-            enqueue_selection(rows);
+            upload_indices(3 * rows);
+            enqueue_layers(rows, max_sequence_tokens);
+            enqueue_output(rows, rows, nullptr, false);
         } catch (...) {
+            capturing = false;
             cudaStreamEndCapture(stream, &graph);
             if (graph)
                 cudaGraphDestroy(graph);
             throw;
         }
+        capturing = false;
         check_cuda(cudaStreamEndCapture(stream, &graph), "end decode capture");
         cudaGraphExec_t exec = nullptr;
         auto status = cudaGraphInstantiate(&exec, graph, 0);
         cudaGraphDestroy(graph);
         check_cuda(status, "instantiate decode graph");
         graphs[rows] = exec;
-        return exec;
+        graph_options = options;
     }
 
+    // Runs one forward pass. `prompt_ends` lists, for a prefill, the index of
+    // each prompt's last row; decode returns every row.
     std::vector<TokenOutput> forward(const std::vector<int>& tokens, const std::vector<int>& slots,
-                                     const std::vector<int>& positions, bool prefill)
+                                     const std::vector<int>& positions, const std::vector<int>& prompt_ends)
     {
-        int rows = static_cast<int>(tokens.size());
-        // The previous step ended with a stream synchronization, so its copy
-        // from host_indices has finished and the buffer can be rewritten.
+        const bool prefill = !prompt_ends.empty();
+        const int rows = static_cast<int>(tokens.size());
+        const int outputs = prefill ? static_cast<int>(prompt_ends.size()) : rows;
+        // The previous step synchronized the stream, so host_indices is free.
         std::copy(tokens.begin(), tokens.end(), host_indices);
         std::copy(slots.begin(), slots.end(), host_indices + rows);
         std::copy(positions.begin(), positions.end(), host_indices + 2 * rows);
-        int output_rows = prefill ? 1 : rows;
-        if (!prefill && use_graphs && !return_logits) {
-            check_cuda(cudaGraphLaunch(decode_graph(rows), stream), "launch decode graph");
-            return read_selected(output_rows);
+        std::copy(prompt_ends.begin(), prompt_ends.end(), host_indices + 3 * rows);
+        const bool use_graph = !prefill && options.cuda_graphs && !options.op_timing;
+        Range range(std::string(prefill ? "prefill" : "decode") + " rows=" + std::to_string(rows) +
+                    (prefill ? " prompts=" + std::to_string(outputs) : "") +
+                    (use_graph && graphs[rows] ? " graph" : ""));
+        check_cuda(cudaEventRecord(forward_begin, stream), "record timing event");
+        if (use_graph && graphs[rows]) {
+            check_cuda(cudaGraphLaunch(graphs[rows], stream), "launch decode graph");
+        } else {
+            const bool single = prefill && outputs == 1;
+            upload_indices(single || !prefill ? 3 * rows : 3 * rows + outputs);
+            int max_length = *std::max_element(positions.begin(), positions.end()) + 1;
+            enqueue_layers(rows, max_length);
+            enqueue_output(rows, outputs, prefill && !single ? gpu_indices.data + 3 * rows : nullptr, single);
         }
-        upload_indices(rows);
-        enqueue_layers(rows, prefill);
-        if (!return_logits) {
-            enqueue_selection(output_rows);
-            return read_selected(output_rows);
-        }
-        std::vector<Bf16> host_logits(static_cast<std::size_t>(output_rows) * vocabulary_size);
-        check_cuda(cudaMemcpyAsync(host_logits.data(), logits.data, host_logits.size() * sizeof(Bf16),
-                                   cudaMemcpyDeviceToHost, stream),
-                   "read output logits");
-        check_cuda(cudaStreamSynchronize(stream), "complete inference step");
-        std::vector<TokenOutput> outputs;
-        outputs.reserve(output_rows);
-        for (int row = 0; row < output_rows; ++row) {
-            TokenOutput output{0, std::vector<float>(vocabulary_size)};
-            for (int token = 0; token < vocabulary_size; ++token) {
-                float logit = __bfloat162float(host_logits[static_cast<std::size_t>(row) * vocabulary_size + token]);
-                if (!std::isfinite(logit))
-                    throw std::runtime_error("inference produced a nonfinite logit");
-                output.logits[token] = logit;
+        check_cuda(cudaEventRecord(forward_end, stream), "record timing event");
+        std::vector<TokenOutput> results;
+        results.reserve(outputs);
+        if (options.output == OutputMode::cpu) {
+            std::vector<Bf16> host_logits(static_cast<std::size_t>(outputs) * vocabulary_size);
+            check_cuda(cudaMemcpyAsync(host_logits.data(), logits.data, host_logits.size() * sizeof(Bf16),
+                                       cudaMemcpyDeviceToHost, stream),
+                       "read output logits");
+            check_cuda(cudaStreamSynchronize(stream), "complete inference step");
+            for (int row = 0; row < outputs; ++row) {
+                TokenOutput output{0, std::vector<float>(vocabulary_size)};
+                for (int token = 0; token < vocabulary_size; ++token) {
+                    float logit = __bfloat162float(host_logits[static_cast<std::size_t>(row) * vocabulary_size + token]);
+                    if (!std::isfinite(logit))
+                        throw std::runtime_error("inference produced a nonfinite logit");
+                    output.logits[token] = logit;
+                }
+                output.token = static_cast<int>(std::max_element(output.logits.begin(), output.logits.end()) -
+                                                output.logits.begin());
+                results.push_back(std::move(output));
             }
-            output.token =
-                static_cast<int>(std::max_element(output.logits.begin(), output.logits.end()) - output.logits.begin());
-            outputs.push_back(std::move(output));
+        } else {
+            check_cuda(cudaStreamSynchronize(stream), "complete inference step");
+            for (int row = 0; row < outputs; ++row) {
+                if (host_selected[row] < 0)
+                    throw std::runtime_error("inference produced a nonfinite logit");
+                results.push_back({host_selected[row], {}});
+            }
         }
-        return outputs;
+        collect_times(prefill, rows);
+        // Capture after a direct run, so the first step at each size has
+        // already loaded modules and tuned cuBLASLt outside the capture.
+        if (use_graph && !graphs[rows])
+            capture_decode(rows);
+        return results;
     }
 
-    // Greedy selection without copying logits to the CPU. The kernel matches
-    // std::max_element on the BF16 values: ties choose the lowest token ID.
-    std::vector<TokenOutput> read_selected(int output_rows)
+    std::vector<TokenOutput> prefill(const std::vector<RequestId>& request_ids,
+                                     const std::vector<std::vector<int>>& prompts)
     {
-        check_cuda(cudaStreamSynchronize(stream), "complete inference step");
-        std::vector<TokenOutput> outputs;
-        outputs.reserve(output_rows);
-        for (int row = 0; row < output_rows; ++row) {
-            if (host_selected[row] < 0)
-                throw std::runtime_error("inference produced a nonfinite logit");
-            outputs.push_back({host_selected[row], {}});
+        require(!request_ids.empty() && request_ids.size() == prompts.size(), "prefill needs one prompt per ID");
+        std::set<RequestId> unique;
+        std::size_t total = 0;
+        for (std::size_t i = 0; i < prompts.size(); ++i) {
+            require(request_ids[i] >= 0, "request ID must be nonnegative");
+            require(unique.insert(request_ids[i]).second, "duplicate request ID in prefill batch");
+            require(std::find(ids.begin(), ids.end(), request_ids[i]) == ids.end(), "request ID is already active");
+            require(!prompts[i].empty() && prompts[i].size() <= max_prompt_tokens,
+                    "prompt length must be between 1 and 512");
+            validate_tokens(prompts[i]);
+            total += prompts[i].size();
         }
-        return outputs;
+        require(total <= max_prompt_tokens, "a prefill batch holds at most 512 prompt tokens");
+        require(static_cast<std::size_t>(std::count(ids.begin(), ids.end(), -1)) >= prompts.size(),
+                "all 16 request slots are in use");
+        std::vector<int> tokens, slots, positions, ends, assigned;
+        for (std::size_t i = 0; i < prompts.size(); ++i) {
+            int slot = static_cast<int>(std::find(ids.begin(), ids.end(), -1) - ids.begin());
+            ids[slot] = request_ids[i];
+            assigned.push_back(slot);
+            for (std::size_t p = 0; p < prompts[i].size(); ++p) {
+                tokens.push_back(prompts[i][p]);
+                slots.push_back(slot);
+                positions.push_back(static_cast<int>(p));
+            }
+            ends.push_back(static_cast<int>(tokens.size()) - 1);
+        }
+        try {
+            auto outputs = forward(tokens, slots, positions, ends);
+            for (std::size_t i = 0; i < prompts.size(); ++i)
+                lengths[assigned[i]] = static_cast<int>(prompts[i].size());
+            return outputs;
+        } catch (...) {
+            failed = true;
+            throw;
+        }
     }
 };
 
 Engine::Engine(const std::filesystem::path& model_dir, EngineOptions options) : state(std::make_unique<State>())
 {
-    state->return_logits = options.return_logits;
-    state->use_graphs = options.cuda_graphs;
+    state->set_options(options);
     state->load(model_dir);
 }
 
@@ -531,26 +852,14 @@ Engine::~Engine() = default;
 TokenOutput Engine::prefill(RequestId id, const std::vector<int>& prompt)
 {
     state->check_owner();
-    require(id >= 0, "request ID must be nonnegative");
-    require(std::find(state->ids.begin(), state->ids.end(), id) == state->ids.end(), "request ID is already active");
-    require(!prompt.empty() && prompt.size() <= max_prompt_tokens, "prompt length must be between 1 and 512");
-    validate_tokens(prompt);
-    auto free_slot = std::find(state->ids.begin(), state->ids.end(), -1);
-    require(free_slot != state->ids.end(), "all 16 request slots are in use");
-    int slot = static_cast<int>(free_slot - state->ids.begin());
-    int length = static_cast<int>(prompt.size());
-    std::vector<int> slots(prompt.size(), slot), positions(prompt.size());
-    for (int i = 0; i < length; ++i)
-        positions[i] = i;
-    try {
-        state->ids[slot] = id;
-        auto output = state->forward(prompt, slots, positions, true);
-        state->lengths[slot] = length;
-        return std::move(output.front());
-    } catch (...) {
-        state->failed = true;
-        throw;
-    }
+    return std::move(state->prefill({id}, {prompt}).front());
+}
+
+std::vector<TokenOutput> Engine::prefill_batch(const std::vector<RequestId>& ids,
+                                               const std::vector<std::vector<int>>& prompts)
+{
+    state->check_owner();
+    return state->prefill(ids, prompts);
 }
 
 std::vector<TokenOutput> Engine::decode_step(const std::vector<RequestId>& ids, const std::vector<int>& last_tokens)
@@ -570,7 +879,7 @@ std::vector<TokenOutput> Engine::decode_step(const std::vector<RequestId>& ids, 
         positions.push_back(position);
     }
     try {
-        auto output = state->forward(last_tokens, slots, positions, false);
+        auto output = state->forward(last_tokens, slots, positions, {});
         for (int slot : slots)
             ++state->lengths[slot];
         return output;
@@ -585,7 +894,7 @@ void Engine::release(RequestId id)
     state->check_owner();
     int slot = state->slot_for(id);
     try {
-        check_cuda(cudaDeviceSynchronize(), "complete request before release");
+        check_cuda(cudaStreamSynchronize(state->stream), "complete request before release");
     } catch (...) {
         state->failed = true;
         throw;
@@ -604,16 +913,25 @@ const std::string& Engine::device_name() const
     return state->device;
 }
 
-void Engine::set_return_logits(bool enabled)
+void Engine::set_options(const EngineOptions& options)
 {
     state->check_owner();
-    state->return_logits = enabled;
+    state->set_options(options);
 }
 
-void Engine::set_cuda_graphs(bool enabled)
+const EngineOptions& Engine::options() const
 {
-    state->check_owner();
-    state->use_graphs = enabled;
+    return state->options;
+}
+
+const EngineTimes& Engine::times() const
+{
+    return state->times;
+}
+
+void Engine::reset_times()
+{
+    state->times = {};
 }
 
 }
