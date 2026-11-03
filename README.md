@@ -79,6 +79,8 @@ The implementation uses C++20 and CUDA with cuBLAS for matrix projections. The s
 
 ## Build and run
 
+Team members: the shared Stockyard directory is `/work/11856/tud/379k-transformers`, using Unix group `G-828326` and charge code `TRA25006`. Follow the [Vista shared workspace and GPU access guide](docs/vista-shared-workspace.md) to access it from your own account, verify permissions, and request a temporary GPU session. Keep personal code checkouts and builds separate; the shared directory is persistent storage, not a reserved compute node.
+
 Requirements: CMake 3.24 or newer, a C++20 compiler, and CUDA 12 or newer. The default GPU target is `sm_90` for Vista's Hopper GPU. Build on Vista because its Grace CPU uses Arm. Run the GPU commands below in a Vista GPU allocation, such as `gh-dev`; see the [Vista guide](https://docs.tacc.utexas.edu/hpc/vista/) for access and job setup.
 
 ```sh
