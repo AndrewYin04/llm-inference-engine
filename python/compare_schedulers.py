@@ -30,10 +30,11 @@ def make_workload(count, seed, arrival_rate, max_prompt, max_output):
     for request_id in range(count):
         prompt_length = rng.choice((rng.randint(16, 64), rng.randint(16, 64), rng.randint(128, max_prompt)))
         kind = rng.random()
+        # Bands scale with the limit; for 256 they are 8-64, 64-128, and 128-256.
         if kind < 0.5:
-            output_length = rng.randint(8, 64)
+            output_length = rng.randint(min(8, max_output // 4), max_output // 4)
         elif kind < 0.85:
-            output_length = rng.randint(64, max_output // 2)
+            output_length = rng.randint(max_output // 4, max_output // 2)
         else:
             output_length = rng.randint(max_output // 2, max_output)
         if arrival_rate > 0:
@@ -138,8 +139,8 @@ def main():
                        "--batch-size", str(args.batch_size), "--warmup"]
             if not args.stop_at_eos:
                 command.append("--ignore-eos")
-            if args.cuda_graphs:
-                command.append("--cuda-graphs")
+            # Graphs need GPU token selection; both settings apply to both policies.
+            command += ["--output-mode", "gpu"] + (["--cuda-graphs"] if args.cuda_graphs else [])
             if policy == "fixed" and timeout is not None:
                 command += ["--batch-timeout-ms", str(timeout)]
             print(f"Running {label}", flush=True)
