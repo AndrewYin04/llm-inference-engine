@@ -238,6 +238,10 @@ def main():
         default=3,
         help="Maximum output steps checked per request (default: 3)",
     )
+    parser.add_argument("--engine-arg", action="append", default=[],
+                        help="extra engine_contract option, e.g. --engine-arg=--fused-norm (repeatable)")
+    parser.add_argument("--keep-reference", action="store_true",
+                        help="keep the Hugging Face logits next to the report as <report>.hf.json")
     parser.add_argument("--reference-child", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.reference_child:
@@ -263,6 +267,7 @@ def main():
             model_sha256=digest(args.model / "model.safetensors"),
             requests_sha256=digest(args.requests),
             max_steps_per_request=args.steps,
+            engine_args=args.engine_arg,
         )
         args.report.parent.mkdir(parents=True, exist_ok=True)
         reference_path = args.report.with_suffix(".hf.json")
@@ -275,7 +280,8 @@ def main():
             ])
             saved = json.loads(reference_path.read_text(encoding="utf-8")) if reference_path.exists() else {}
         finally:
-            reference_path.unlink(missing_ok=True)
+            if not args.keep_reference:
+                reference_path.unlink(missing_ok=True)
         if "skipped" in saved:
             report.update(status="skipped", reason=saved["skipped"])
             write_report(args.report, report)
@@ -294,6 +300,7 @@ def main():
             "--model", str(args.model.resolve()),
             "--requests", str(teacher_path.resolve()),
             "--output", str(output_path.resolve()),
+            *args.engine_arg,
         ]
         completed = subprocess.run(
             command,
