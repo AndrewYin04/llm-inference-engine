@@ -22,6 +22,7 @@ public:
     std::map<RequestId, std::size_t> active_at_admission;
     std::vector<std::size_t> decode_sizes;
     std::size_t max_active_seen = 0;
+    std::vector<std::size_t> prefill_batches;  // prompts per prefill_batch call
     bool fail_decode = false;
 
     TokenOutput prefill(RequestId id, const std::vector<int>&) override
@@ -48,6 +49,13 @@ public:
             outputs.push_back({scripts.at(ids[i]).at(++position), {}});
         }
         return outputs;
+    }
+
+    std::vector<TokenOutput> prefill_batch(const std::vector<RequestId>& ids,
+                                           const std::vector<std::vector<int>>& prompts) override
+    {
+        prefill_batches.push_back(ids.size());
+        return Executor::prefill_batch(ids, prompts);
     }
 
     void release(RequestId id) override
@@ -278,6 +286,28 @@ void fixed_timeout_starts_partial_group()
             "a zero timeout must start the group without waiting");
 }
 
+void batched_prefill_packs_prompts()
+{
+    // 200 + 200 tokens fit the 512-token budget; the third prompt starts a new call.
+    FakeExecutor executor;
+    executor.scripts = {{1, {11, 12}}, {2, {21, 22}}, {3, {31, 32}}, {4, {41}}};
+    std::vector<Request> input = {{1, std::vector<int>(200, 5), 2}, {2, std::vector<int>(200, 5), 2},
+                                  {3, std::vector<int>(200, 5), 2}, {4, {5}, 1}};
+    for (auto policy : {Policy::fixed, Policy::continuous}) {
+        executor.prefill_batches.clear();
+        executor.active_at_admission.clear();
+        SchedulerOptions options;
+        options.policy = policy;
+        options.batched_prefill = true;
+        auto results = run(executor, input, options);
+        require(results.size() == 4 && executor.active.empty(), "batched prefill lost a request");
+        require(executor.prefill_batches == std::vector<std::size_t>({2, 2}),
+                "prompts must be packed up to 512 tokens per call");
+        require(results[0].id == 4 && results[0].output_tokens == std::vector<int>({41}),
+                "a one-token request must finish at its batched prefill");
+    }
+}
+
 void queue_operations()
 {
     BoundedQueue<int> queue(2);
@@ -305,6 +335,7 @@ int main()
         continuous_waits_for_late_requests();
         fixed_timeout_starts_partial_group();
         queue_operations();
+        batched_prefill_packs_prompts();
         std::cout << "runtime tests passed\n";
         return 0;
     } catch (const std::exception& error) {

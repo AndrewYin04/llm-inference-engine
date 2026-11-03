@@ -56,6 +56,9 @@ struct SchedulerOptions
     std::optional<double> batch_timeout_ms;
     // Stop only at max_new_tokens, so both policies generate the same counts.
     bool ignore_eos = false;
+    // Prefill admitted requests together (Executor::prefill_batch) instead of
+    // one call per request.
+    bool batched_prefill = false;
     // Epoch for Request::arrival_ms. Defaults to the scheduler's start.
     std::optional<Clock::time_point> start;
 };
@@ -64,7 +67,7 @@ struct SchedulerStats
 {
     std::size_t requests = 0;
     std::size_t output_tokens = 0;
-    std::size_t prefill_calls = 0;
+    std::size_t prefill_calls = 0;  // executor calls; a batched call counts once
     std::size_t decode_steps = 0;
     // Sum of decode batch sizes; decode_rows / decode_steps is the mean batch.
     std::size_t decode_rows = 0;

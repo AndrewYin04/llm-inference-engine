@@ -93,8 +93,7 @@ private:
                 break;
             group.push_back(std::move(*next));
         }
-        for (auto& request : group)
-            admit(std::move(request));
+        admit(std::move(group));
         return true;
     }
 
@@ -102,37 +101,76 @@ private:
     // nothing is active. Returns false once nothing is active and input ended.
     bool admit_continuous()
     {
-        while (active.size() < static_cast<std::size_t>(options.max_active)) {
-            auto request = active.empty() ? requests.pop() : requests.try_pop();
+        std::vector<Request> admitted;
+        while (active.size() + admitted.size() < static_cast<std::size_t>(options.max_active)) {
+            auto request = active.empty() && admitted.empty() ? requests.pop() : requests.try_pop();
             if (!request)
                 break;
-            admit(std::move(*request));
+            admitted.push_back(std::move(*request));
         }
+        admit(std::move(admitted));
         return !active.empty() || !requests.drained();
     }
 
-    void admit(Request request)
+    // Prefills the requests, one call each or, with batched_prefill, in packed
+    // calls of at most max_prompt_tokens prompt tokens.
+    void admit(std::vector<Request> group)
     {
-        validate_request(request);
-        if (!seen.insert(request.id).second)
-            throw std::invalid_argument("duplicate request id");
-        Active entry{std::move(request), {}, 0, false};
-        auto& result = entry.result;
-        result.id = entry.request.id;
-        result.arrival_at_ms = entry.request.arrival_ms;
-        const auto arrival = after(start, entry.request.arrival_ms);
+        std::size_t next = 0;
+        while (next < group.size()) {
+            std::size_t end = next + 1;
+            if (options.batched_prefill) {
+                std::size_t tokens = group[next].prompt_tokens.size();
+                while (end < group.size() && tokens + group[end].prompt_tokens.size() <= max_prompt_tokens)
+                    tokens += group[end++].prompt_tokens.size();
+            }
+            prefill(group, next, end);
+            next = end;
+        }
+    }
+
+    void prefill(std::vector<Request>& group, std::size_t begin, std::size_t end)
+    {
+        std::vector<RequestId> ids;
+        std::vector<std::vector<int>> prompts;
+        for (std::size_t i = begin; i < end; ++i) {
+            validate_request(group[i]);
+            if (!seen.insert(group[i].id).second)
+                throw std::invalid_argument("duplicate request id");
+            ids.push_back(group[i].id);
+            prompts.push_back(group[i].prompt_tokens);
+        }
         const auto before = Clock::now();
-        auto output = executor.prefill(result.id, entry.request.prompt_tokens);
+        auto outputs = end - begin == 1 ? std::vector<TokenOutput>{executor.prefill(ids[0], prompts[0])}
+                                        : executor.prefill_batch(ids, prompts);
         const auto after_prefill = Clock::now();
+        if (outputs.size() != ids.size())
+            throw std::runtime_error("executor returned the wrong prefill count");
         ++stats.prefill_calls;
-        result.admitted_at_ms = milliseconds(start, before);
-        result.queue_ms = milliseconds(arrival, before);
-        result.prefill_ms = milliseconds(before, after_prefill);
-        result.ttft_ms = milliseconds(arrival, after_prefill);
-        stats.prefill_ms += result.prefill_ms;
-        active.push_back(std::move(entry));
-        if (finish(active.back(), output.token))
-            active.pop_back();
+        const double elapsed = milliseconds(before, after_prefill);
+        stats.prefill_ms += elapsed;
+        for (std::size_t i = begin; i < end; ++i) {
+            Active entry{std::move(group[i]), {}, 0, false};
+            auto& result = entry.result;
+            result.id = entry.request.id;
+            result.arrival_at_ms = entry.request.arrival_ms;
+            const auto arrival = after(start, entry.request.arrival_ms);
+            result.admitted_at_ms = milliseconds(start, before);
+            result.queue_ms = milliseconds(arrival, before);
+            result.prefill_ms = elapsed;
+            result.ttft_ms = milliseconds(arrival, after_prefill);
+            active.push_back(std::move(entry));
+        }
+        // Report first tokens only after every request of the call is active,
+        // so a failure releases all of them.
+        std::vector<Active> kept;
+        const std::size_t first_new = active.size() - outputs.size();
+        for (std::size_t i = 0; i < active.size(); ++i) {
+            if (i >= first_new && finish(active[i], outputs[i - first_new].token))
+                continue;
+            kept.push_back(std::move(active[i]));
+        }
+        active = std::move(kept);
     }
 
     void decode()
