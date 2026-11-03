@@ -20,9 +20,18 @@ using namespace inference;
 namespace {
 
 constexpr const char* usage =
-    "inference --model DIR --input requests.json --output results.jsonl\n"
-    "          [--policy fixed|continuous] [--batch-size 16] [--batch-timeout-ms MS]\n"
-    "          [--ignore-eos] [--warmup] [--cuda-graphs] [--summary summary.json]\n";
+    "inference --model DIR --input requests.json --output results.jsonl [--summary summary.json]\n"
+    "  scheduling: [--policy fixed|continuous] [--batch-size 1-16] [--batch-timeout-ms MS]\n"
+    "              [--prefill serial|batched] [--ignore-eos] [--warmup]\n"
+    "  engine:     [--attention naive|fast] [--fused-norm] [--gemm separate|fused|lt|custom]\n"
+    "              [--output cpu|gpu|fused] [--cuda-graphs] [--op-timing]\n"
+    "              [--preset baseline|optimized]  (explicit flags override the preset)\n"
+    "Defaults are the original engine: fixed batching, serial prefill, naive kernels.\n";
+
+json phase_json(const PhaseTimes& phase)
+{
+    return {{"calls", phase.calls}, {"rows", phase.rows}, {"gpu_ms", phase.gpu_ms}, {"op_ms", phase.op_ms}};
+}
 
 std::int64_t integer(const json& value, std::int64_t low, std::int64_t high)
 {
@@ -93,9 +102,10 @@ void warm_up(Engine& engine, int max_active)
 int main(int argc, char** argv)
 {
     try {
-        const std::set<std::string> valued = {"--model",  "--input",      "--output",           "--batch-size",
-                                              "--summary", "--policy",    "--batch-timeout-ms"};
-        const std::set<std::string> flags = {"--ignore-eos", "--warmup", "--cuda-graphs"};
+        const std::set<std::string> valued = {"--model",     "--input",  "--output", "--batch-size", "--summary",
+                                              "--policy",    "--batch-timeout-ms",  "--prefill",   "--attention",
+                                              "--gemm",      "--output-mode",       "--preset"};
+        const std::set<std::string> flags = {"--ignore-eos", "--warmup", "--cuda-graphs", "--fused-norm", "--op-timing"};
         std::map<std::string, std::string> args;
         for (int i = 1; i < argc; ++i) {
             const std::string key = argv[i];
@@ -134,6 +144,42 @@ int main(int argc, char** argv)
         }
         options.ignore_eos = args.contains("--ignore-eos");
 
+        EngineOptions engine_options;
+        const std::string preset = args.contains("--preset") ? args.at("--preset") : "baseline";
+        if (preset == "optimized") {
+            engine_options = {AttentionKernel::fast, true, GemmMode::lt, OutputMode::fused, true, false};
+            options.batched_prefill = true;
+        } else if (preset != "baseline") {
+            throw std::invalid_argument("--preset must be baseline or optimized");
+        }
+        auto choose = [&](const char* key, auto& field, auto... choices) {
+            if (!args.contains(key))
+                return;
+            for (auto choice : {choices...})
+                if (args.at(key) == to_string(choice)) {
+                    field = choice;
+                    return;
+                }
+            throw std::invalid_argument(std::string("unsupported value for ") + key);
+        };
+        choose("--attention", engine_options.attention, AttentionKernel::naive, AttentionKernel::fast);
+        choose("--gemm", engine_options.gemm, GemmMode::separate, GemmMode::fused, GemmMode::lt, GemmMode::custom);
+        choose("--output-mode", engine_options.output, OutputMode::cpu, OutputMode::gpu, OutputMode::fused);
+        if (args.contains("--fused-norm"))
+            engine_options.fused_norm = true;
+        if (args.contains("--cuda-graphs"))
+            engine_options.cuda_graphs = true;
+        if (args.contains("--op-timing")) {
+            engine_options.op_timing = true;
+            engine_options.cuda_graphs = false;
+        }
+        if (args.contains("--prefill")) {
+            const auto& prefill = args.at("--prefill");
+            if (prefill != "serial" && prefill != "batched")
+                throw std::invalid_argument("--prefill must be serial or batched");
+            options.batched_prefill = prefill == "batched";
+        }
+
         const auto output_path = std::filesystem::absolute(args.at("--output")).lexically_normal();
         const auto summary_path =
             std::filesystem::absolute(args.contains("--summary") ? args.at("--summary")
@@ -146,8 +192,7 @@ int main(int argc, char** argv)
             throw std::invalid_argument("output already exists; choose new output and summary paths");
 
         const auto load_start = Clock::now();
-        Engine engine(args.at("--model"),
-                      EngineOptions{.return_logits = false, .cuda_graphs = args.contains("--cuda-graphs")});
+        Engine engine(args.at("--model"), engine_options);
         const double load_ms = milliseconds_since(load_start);
         double warmup_ms = 0;
         if (args.contains("--warmup")) {
@@ -155,6 +200,7 @@ int main(int argc, char** argv)
             warm_up(engine, options.max_active);
             warmup_ms = milliseconds_since(warmup_start);
         }
+        engine.reset_times();
         std::ofstream output(output_path);
         std::ofstream summary_file(summary_path);
         if (!output || !summary_file)
@@ -241,8 +287,14 @@ int main(int argc, char** argv)
             {"batch_size", options.max_active},
             {"batch_timeout_ms", options.batch_timeout_ms ? json(*options.batch_timeout_ms) : json(nullptr)},
             {"ignore_eos", options.ignore_eos},
-            {"cuda_graphs", args.contains("--cuda-graphs")},
-            {"prefill", "serial"},
+            {"prefill", options.batched_prefill ? "batched" : "serial"},
+            {"engine",
+             {{"attention", to_string(engine_options.attention)},
+              {"fused_norm", engine_options.fused_norm},
+              {"gemm", to_string(engine_options.gemm)},
+              {"output", to_string(engine_options.output)},
+              {"cuda_graphs", engine_options.cuda_graphs},
+              {"op_timing", engine_options.op_timing}}},
             {"requests", stats.requests},
             {"output_tokens", stats.output_tokens},
             {"load_ms", load_ms},
@@ -261,7 +313,13 @@ int main(int argc, char** argv)
             {"slot_occupancy",
              stats.decode_steps ? double(stats.decode_rows) / (double(stats.decode_steps) * options.max_active) : 0},
             {"executor_busy_fraction", elapsed_ms > 0 ? busy_ms / elapsed_ms : 0},
-            {"executor_idle_ms", elapsed_ms - busy_ms}};
+            {"executor_idle_ms", elapsed_ms - busy_ms},
+            // GPU time is measured with CUDA events around each executor call;
+            // host_overhead_ms is executor wall time not covered by it.
+            {"gpu_prefill", phase_json(engine.times().prefill)},
+            {"gpu_decode", phase_json(engine.times().decode)},
+            {"gpu_busy_ms", engine.times().prefill.gpu_ms + engine.times().decode.gpu_ms},
+            {"host_overhead_ms", busy_ms - engine.times().prefill.gpu_ms - engine.times().decode.gpu_ms}};
         summary_file << summary.dump(2) << '\n';
         if (!summary_file)
             throw std::runtime_error("cannot write summary");
