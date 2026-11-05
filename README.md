@@ -8,17 +8,18 @@ The proposal targets at least 16 simultaneously active requests and at least 25%
 
 ## Current implementation status
 
-Continuous batching, the comparison harness, and the MSI GPU results are on `feature/continuous-batching`, based on `main`. This branch contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed from this branch.
+Continuous batching, the optimized kernels, the benchmark suite, the report, and the MSI GPU results are on `feature/continuous-batching`, based on `main`. To run everything on Vista, follow the [Vista runbook](docs/vista-runbook.md). This branch contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed from this branch.
 
 | Component | Present in source | Validation or remaining work |
 | --- | --- | --- |
-| Model loader | BF16 checkpoint loading, configuration and tensor checks, RoPE factor read from `config.json` | Loaded on Vista (GH200) and on the MSI (GTX 1650 Ti) |
-| Transformer executor | Shared prefill/decode, GPU greedy selection, up to 16 active request slots, optional CUDA graph replay of decode steps | Contracts and memcheck pass on the MSI; rerun on Vista |
-| KV cache and attention | Fixed storage of 1 GiB across 16 request slots, batched K/V writes, causal grouped-query attention | Contracts pass, including admission while other requests decode; attention is unoptimized |
-| Fixed-batch scheduler | Queued input, timed arrivals, optional group timeout, EOS/length stopping, cleanup | CPU and ThreadSanitizer tests pass; measured on the MSI |
-| Continuous scheduler | Refills a slot between decode steps as soon as its request finishes | CPU and ThreadSanitizer tests pass; measured on the MSI |
-| Text tools and references | Tokenizer encode/decode and full-model comparison | Vista requests pass on the MSI; a 24-prompt set has 9 of 72 steps slightly outside tolerance, all tokens matching |
-| Performance evaluation | Per-request timelines, latency percentiles, slot occupancy, and a fixed-versus-continuous harness | MSI results below; Vista measurements and Nsight profiles remain |
+| Model loader | BF16 checkpoint loading, configuration and tensor checks, RoPE factor read from `config.json`, fused weight layout | Loaded on Vista (GH200) and on the MSI (GTX 1650 Ti) |
+| Transformer executor | Shared prefill/decode, batched prefill, up to 16 active request slots, every optimization a run-time switch | All 16 kernel/projection combinations pass the executor contracts on the MSI |
+| Attention and KV cache | Original kernel and a grouped-query kernel; fixed 1 GiB cache across 16 slots | Both match PyTorch; optimized kernel 10-47x faster in decode on the MSI |
+| Norms, RoPE, activation | Original kernels and fused, vectorized replacements | Both match PyTorch |
+| Projections and output | cublasGemmEx, fused, tuned cuBLASLt, and a custom decode GEMM; CPU, GPU, and fused token selection | All match within tolerance; engine at least as close to FP32 as Hugging Face BF16 |
+| Scheduler | Fixed and continuous batching, timed arrivals, group timeout, batched prefill | CPU and ThreadSanitizer tests pass |
+| Evaluation | `scripts/run_suite.sh`: validation, kernel benchmarks, end-to-end ladder and sweeps, Nsight Systems and Compute | Ran end to end on the MSI; Vista run pending ([runbook](docs/vista-runbook.md)) |
+| Report and slides | `report/paper.tex`, `report/slides.tex`, tables generated from results | Built from MSI results; regenerate after the Vista run |
 
 Rayaan completed Vista validation on November 10, 2026. The [build records](docs/validation-results/vista-midterm/) and [model generation record](docs/validation-results/vista-model-20261110/README.md) show CUDA compilation, CPU tests, 21 corrected kernel comparisons, and successful two-request generation on an NVIDIA GH200. The initial RoPE factor 32 was corrected to the pinned checkpoint's factor 8 in `c411fce`.
 
@@ -70,7 +71,7 @@ prompts.json
 - An `Engine` must be used by its creating thread. One CPU input thread parses the request file, then converts records and submits each one to a bounded queue at its optional `arrival_ms`, while the main thread runs inference. Record conversion can overlap GPU work.
 - The same position-aware attention path serves prefill and decode. Numerical changes to that shared path can affect both.
 
-The engine batches KV writes into one kernel per layer and projects only the final prompt row to vocabulary logits. The `inference` command selects greedy tokens on the GPU and copies back one token ID per request. The contract and reference tools still read full logits. [Scheduler and continuous batching](docs/continuous-batching.md) describes both policies, the engine changes that support them, and the comparison harness.
+The engine batches KV writes into one kernel per layer and projects only each prompt's final row to vocabulary logits. [Scheduler and continuous batching](docs/continuous-batching.md) describes both policies and their options; [engine variants](docs/engine-variants.md) describes each GPU optimization switch, its owner, and its measured effect.
 
 ## Design
 
@@ -123,6 +124,7 @@ Run the fixed-batch baseline and continuous batching:
 python python/tokenizer.py encode --model /path/to/llama-1b --input prompts.json --output requests.json
 ./build/inference --model /path/to/llama-1b --input requests.json --output fixed.jsonl --policy fixed --batch-size 16 --warmup
 ./build/inference --model /path/to/llama-1b --input requests.json --output continuous.jsonl --policy continuous --batch-size 16 --warmup
+./build/inference --model /path/to/llama-1b --input requests.json --output optimized.jsonl --policy continuous --warmup --preset optimized
 python python/tokenizer.py decode --model /path/to/llama-1b --input continuous.jsonl --output answers.jsonl
 ```
 
@@ -132,7 +134,7 @@ The program writes completed requests to the output file and aggregate timings t
 
 Prefill is serial. Fixed batching admits replacement requests only after the current group finishes; continuous batching admits them between decode steps. `decode_ms` accumulates the duration of whole decode steps in which a request participates; it is not that request's exclusive GPU time. See [the scheduler guide](docs/continuous-batching.md) for `--ignore-eos`, `--batch-timeout-ms`, `--cuda-graphs`, timed arrivals, and the summary fields.
 
-Compare the two policies on a seeded mixed-length workload with `python/compare_schedulers.py`. Freeze inputs, model revision, precision, output/stop rules, and measurement settings, and retain an unoptimized attention path for paired comparisons of later kernel work.
+Compare the two policies on a seeded mixed-length workload with `python/compare_schedulers.py`; run every variant, sweep, and profile with `scripts/run_suite.sh` (see the [runbook](docs/vista-runbook.md)). Freeze inputs, model revision, precision, output/stop rules, and measurement settings, and retain an unoptimized attention path for paired comparisons of later kernel work.
 
 ## Tests and sources
 
