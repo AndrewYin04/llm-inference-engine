@@ -58,10 +58,10 @@ __global__ void rope_kernel(__nv_bfloat16* input, const int* positions, int head
     float frequency = powf(500000.0f, -2.0f * pair / head_dim);
     float wavelength = 6.283185307179586f / frequency;
     if (wavelength > 8192.0f) {
-        frequency /= 32.0f;
+        frequency /= 8.0f;
     } else if (wavelength >= 2048.0f) {
         float smooth = (8192.0f / wavelength - 1.0f) / 3.0f;
-        frequency = (1.0f - smooth) * frequency / 32.0f + smooth * frequency;
+        frequency = (1.0f - smooth) * frequency / 8.0f + smooth * frequency;
     }
 
     float angle = positions[row] * frequency;
