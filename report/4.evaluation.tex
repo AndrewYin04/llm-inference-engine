@@ -1,0 +1,169 @@
+\section{Evaluation}
+\label{sec:evaluation}
+
+\subsection{Setup}
+
+All numbers in this section were measured on an \device{} (Turing, compute
+capability 7.5, 4\,GB, 192\,GB/s) with CUDA 13.2, using the
+\texttt{scripts/run\_suite.sh} run that will also produce the GH200 results on
+TACC Vista. Turing's tensor cores do not support BF16, so cuBLAS runs BF16
+projections on CUDA cores; this makes projections far more expensive relative
+to everything else than on a GH200, and some conclusions below are specific to
+this GPU, as noted.
+
+The main workload has \ladderRequests{} requests submitted at once. Prompt
+lengths are drawn from 16--64 tokens (two thirds) and 128--384 tokens; output
+limits from three bands (50\%, 35\%, 15\% of requests). EOS is ignored, so
+every configuration generates exactly the same \ladderOutputTokens{} tokens
+and differences are due to scheduling and kernels only. Each run is a fresh
+process with an in-process warm-up; model loading and warm-up are excluded.
+Throughput is generated tokens per second of wall time; request latency runs
+from arrival to the last token. Medians of \ladderRepeats{} runs are reported.
+
+\subsection{Correctness}
+\label{sec:precision}
+
+All original and optimized kernels matched PyTorch within $\pm$0.02: every
+norm, RoPE (factors 8 and 32), activation, and attention case up to 300
+tokens was bit-identical, and 2,048-token attention differed by at most
+$2.4\times10^{-4}$. All 16 combinations of attention, norm, and projection
+modes reproduced the original engine's tokens and logits within tolerance,
+including batched prefill, GPU and fused token selection, and CUDA graph
+replay. ThreadSanitizer found no data race in five runs of the scheduler
+tests; memcheck, racecheck, and synccheck reported no errors.
+
+The proposal's whole-model criterion, logits within $\mathrm{rtol}=0.02$ and
+$\mathrm{atol}=0.25$ of Hugging Face BF16, failed on some steps: on 24 chat
+prompts with 3 steps each, 9 of 72 steps of the original engine had between 1
+and 12 of 128,256 logits outside, although every greedy token matched.
+Table~\ref{tab:precision} shows why. Measured against an FP32 run of the same
+model, Hugging Face's own BF16 result misses the fixed tolerance on more steps
+than our engine. Both BF16 results scatter around FP32 by a few BF16 units in
+the last place, so a fixed tolerance between two of them fails by chance. We
+therefore adopted a criterion that compares like with like: the engine must be
+at least as close to FP32 as Hugging Face BF16, in mean logit error, steps
+within the fixed tolerance, and greedy tokens. Both the original and the
+optimized engine meet it. We defined this criterion after the first
+measurement, so it should be read as a characterization, not a pre-registered
+test.
+
+\begin{table}
+\caption{BF16 implementations against FP32 Hugging Face, 72 teacher-forced steps.}
+\label{tab:precision}
+\small
+\input{generated/precision}
+\end{table}
+
+\subsection{Optimization ladder}
+
+Table~\ref{tab:ladder} adds one change per row, from one request at a time
+with the original engine (\serialTokens{} tokens/s) to every optimization
+(\bestTokens{} tokens/s, \ladderSpeedup$\times$).
+
+\begin{table*}
+\caption{Optimization ladder on the \device{}. Each row adds one change to the
+row above; the last three rows are controls. ms/step is GPU time per decode
+step; Occ. is the mean fraction of slots in use per decode step.}
+\label{tab:ladder}
+\small
+\input{generated/ladder}
+\end{table*}
+
+\paragraph{Scheduling.} With the original engine, continuous batching raised
+throughput \schedNaiveThroughput$\times$ over fixed batching at
+\schedNaiveLatency$\times$ the p95 latency, meeting both proposal targets
+(at least 1.25$\times$, at most 1.25$\times$). Fixed batching needed more decode
+steps for the same tokens because a group runs as long as its longest member;
+continuous batching kept more slots busy. With the optimized engine on this
+GPU the gain fell to \schedOptThroughput$\times$ (p95 \schedOptLatency$\times$).
+The custom decode GEMM made a step's cost grow with its batch size (14\,ms at
+one row against 24\,ms at 16), so the extra rows that continuous batching packs
+into each step are no longer nearly free, and prefill, which continuous
+batching does not speed up, dominates the remaining time. On a GH200, tensor
+cores make a 16-row step cost about the same as a 1-row step, which is the
+regime where continuous batching pays most.
+
+\paragraph{Engine.} The custom decode GEMM gave the largest single step,
+because cuBLAS on Turing runs BF16 GEMMs with two or more rows 5.6$\times$
+slower per byte of weights than with one row. Selecting the token on the GPU
+removed nearly all host overhead (the CPU scanning 128,256 logits per row).
+Batched prefill helped because a 512-token pass amortizes the weights over
+more rows. CUDA graphs had no measurable effect here: one kernel launch costs
+\launchUs\,$\mu$s, so a step's 165 (optimized) to 260 (original) launches
+cost 0.2--0.35\,ms, small against a 24\,ms step. The cuBLASLt control shows that tuning cuBLAS
+algorithms did not help on this GPU.
+
+\subsection{Where the time goes}
+
+\begin{table}
+\caption{GPU time per decode step by operation, continuous batching.}
+\label{tab:ops}
+\small
+\input{generated/ops}
+\end{table}
+
+Table~\ref{tab:ops} splits decode GPU time by operation. Projections dominate
+both engines; the output projection over the 128,256-token vocabulary is the
+second largest cost. Attention fell from the third largest cost to a few
+percent. By Amdahl's law, the remaining speedup available from everything
+except projections and output is small on this GPU.
+
+\begin{table}
+\caption{Attention kernel time, one layer, original against optimized.}
+\label{tab:attention}
+\small
+\input{generated/attention}
+\end{table}
+
+Table~\ref{tab:attention} shows the attention kernel alone. The new kernel is
+10--47$\times$ faster in decode and 6--9$\times$ in prefill. The gain is
+largest for a single long sequence, where the original kernel's serial walk
+over the context with two barriers per token leaves the GPU idle. With 16 rows
+both kernels have more parallel work, and the new kernel is limited by reading
+the KV cache.
+
+\begin{table}
+\caption{One layer's projections ($\mu$s) by backend and batch rows.}
+\label{tab:projections}
+\small
+\input{generated/projections}
+\end{table}
+
+Table~\ref{tab:projections} compares projection backends. The custom kernel
+reaches about 180\,GB/s, close to the GPU's 192\,GB/s, for up to 8 rows, and
+falls back to cuBLASLt above 16 rows. Fusing the QKV and gate/up projections
+saved 2--7\% with cuBLAS, depending on the row count.
+
+\subsection{Load and latency}
+
+\begin{figure}
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth, height=4.6cm, xlabel={Offered load (fraction of capacity)},
+  ylabel={Seconds}, legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west},
+  ymin=0, grid=major, grid style={gray!25}]
+\addplot+[mark=square*] table[x=load, y=p95, col sep=comma] {generated/load-fixed.csv};
+\addplot+[mark=*] table[x=load, y=p95, col sep=comma] {generated/load-continuous.csv};
+\addplot+[mark=square, dashed] table[x=load, y=ttft95, col sep=comma] {generated/load-fixed.csv};
+\addplot+[mark=o, dashed] table[x=load, y=ttft95, col sep=comma] {generated/load-continuous.csv};
+\legend{fixed p95 latency, continuous p95 latency, fixed p95 TTFT, continuous p95 TTFT}
+\end{axis}
+\end{tikzpicture}
+\caption{Latency against Poisson arrival rate, optimized engine. Load 1.0 is the
+throughput measured with all requests submitted at once.}
+\label{fig:load}
+\end{figure}
+
+With requests arriving over time (Figure~\ref{fig:load}), continuous batching
+starts a new request within one decode step, while fixed batching makes it
+wait for the running group. Continuous batching kept p95 time to first token
+below 0.7\,s at every load we tried, while fixed batching's grew with load.
+
+\subsection{Limitations}
+
+Prefill is serial with decode: an admission pauses every running request,
+which mixed prefill/decode steps~\cite{sarathi} would avoid. The KV cache
+reserves 2,048 tokens per slot, limiting the engine to 16 requests even when
+they are short. The attention kernel does not split long contexts across
+blocks, which matters for small batches with long contexts. Kernel-level
+hardware counters (occupancy, achieved bandwidth) require Nsight Compute,
+which the test laptop does not permit; the Vista run collects them.

@@ -1,0 +1,18 @@
+\begin{abstract}
+We built a multithreaded C++/CUDA program that serves many simultaneous text
+generation requests with Llama 3.2 1B on one GPU, and used it to measure how
+much request scheduling matters compared with GPU kernel work. A CPU input
+thread submits timed requests through a bounded queue; a scheduler thread runs
+either fixed batching, which admits a group and waits for all of it to finish,
+or continuous batching, which refills each slot as soon as its request
+finishes. Every GPU optimization (a grouped-query attention kernel, fused norm
+and residual kernels, fused and custom projections, a fused output kernel,
+batched prefill, and CUDA graph replay) is a runtime switch, so one benchmark
+suite measures the whole path from a serialized, unoptimized engine to the
+fastest configuration. On an \device{}, the full path raised throughput
+\ladderSpeedup$\times$, and with the original kernels continuous batching gave
+\schedNaiveThroughput$\times$ the throughput of fixed batching at
+\schedNaiveLatency$\times$ its p95 latency. All kernels match PyTorch, and the
+engine is at least as close to an FP32 reference as Hugging Face's own BF16
+model.
+\end{abstract}
