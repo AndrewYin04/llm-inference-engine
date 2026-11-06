@@ -68,7 +68,7 @@ copy of the checkpoint whose weights match the Vista SHA-256; see
 launch signatures and the output path owned by other members; they should
 review them. No Vista run or Nsight profile was made.
 
-On November 1–5, 2026, at Andrew's request to finish the project including the
+On November 1–6, 2026, at Andrew's request to finish the project including the
 other members' parts, Claude Code (Anthropic) implemented the optimized kernels
 in every proposal area: Tu's grouped-query attention and vectorized KV store;
 Aaron's fused residual + RMSNorm, single-launch RoPE, and vectorized SiLU;

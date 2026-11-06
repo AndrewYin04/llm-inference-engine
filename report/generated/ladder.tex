@@ -1,0 +1,21 @@
+\begin{tabular}{lrrrrrr}
+\toprule
+Configuration & Tok/s & $\times$ & p95 (s) & TTFT p95 (s) & ms/step & Occ. \\
+\midrule
+serial-naive & 46.0 & 1.00 & 10.94 & 10.80 & 16.3 & 1.00 \\
+fixed-naive & 52.8 & 1.15 & 9.66 & 7.55 & 78.4 & 0.37 \\
+continuous-naive & 66.9 & 1.45 & 7.70 & 4.54 & 84.7 & 0.58 \\
++gpu-select & 68.4 & 1.49 & 7.54 & 4.45 & 85.3 & 0.58 \\
++fast-attention & 73.2 & 1.59 & 7.05 & 4.13 & 80.2 & 0.58 \\
++fused-norm & 73.3 & 1.59 & 7.04 & 4.12 & 80.0 & 0.58 \\
++fused-gemm & 75.8 & 1.65 & 6.81 & 4.00 & 77.0 & 0.58 \\
++cublaslt & 75.2 & 1.64 & 6.81 & 4.01 & 77.9 & 0.58 \\
++custom-gemm & 129.7 & 2.82 & 3.96 & 3.23 & 23.0 & 0.58 \\
++fused-output & 128.7 & 2.80 & 3.99 & 3.24 & 23.7 & 0.58 \\
++batched-prefill & 149.9 & 3.26 & 3.42 & 2.74 & 23.7 & 0.58 \\
++cuda-graphs & 147.0 & 3.19 & 3.49 & 2.81 & 23.8 & 0.58 \\
+fixed-optimized & 142.7 & 3.10 & 3.51 & 3.15 & 18.0 & 0.37 \\
+serial-optimized & 54.5 & 1.18 & 9.22 & 9.09 & 13.7 & 1.00 \\
+optimized-cublaslt & 89.7 & 1.95 & 5.70 & 3.36 & 67.7 & 0.58 \\
+\bottomrule
+\end{tabular}
