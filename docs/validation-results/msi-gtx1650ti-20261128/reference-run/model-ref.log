@@ -1,0 +1,4 @@
+failed: /home/agent/school/llm-inference-engine/results/msi/run-suite-ref/model-reference-baseline.json
+failed: /home/agent/school/llm-inference-engine/results/msi/run-suite-ref/model-reference-optimized.json
+/home/agent/school/llm-inference-engine/results/msi/run-suite-ref/model-reference-baseline.json: failed, 63/72 steps within tolerance, 72/72 tokens match
+/home/agent/school/llm-inference-engine/results/msi/run-suite-ref/model-reference-optimized.json: failed, 66/72 steps within tolerance, 72/72 tokens match

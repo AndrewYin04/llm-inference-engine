@@ -3,10 +3,11 @@
 Continuous batching met the proposal's targets with the original kernels on our
 test GPU, and the full optimization path raised throughput
 \ladderSpeedup$\times$ over serving one request at a time. The measurements
-also show the limits of each technique: once decode steps become cheap,
-prefill and the scheduler's interaction with step cost decide the remaining
-gain, and on a GPU without BF16 tensor cores projections dominate regardless
-of scheduling. Mixing prefill chunks into decode steps and paging the KV cache
+also show that the two kinds of optimization interact: continuous batching
+pays most when extra rows in a step are nearly free, and a kernel that makes
+small batches cheaper (our decode GEMM on Turing) shrinks the scheduler's gain
+from \schedNaiveThroughput$\times$ to \schedOptThroughput$\times$. On a GPU without BF16 tensor cores,
+projections take about 70\% of decode time regardless of scheduling. Mixing prefill chunks into decode steps and paging the KV cache
 are the next steps.
 
 \section*{Team roles and contributions}

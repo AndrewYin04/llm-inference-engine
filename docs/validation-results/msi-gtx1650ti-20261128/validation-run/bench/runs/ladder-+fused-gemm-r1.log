@@ -1,0 +1,69 @@
+/home/agent/school/llm-inference-engine/build-suite-sm75/inference --model /home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct --input /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/bench/workloads/mixed.json --output /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/bench/runs/ladder-+fused-gemm-r1.jsonl --policy continuous --batch-size 16 --warmup --output-mode gpu --attention fast --fused-norm --gemm fused --ignore-eos
+{
+  "batch_size": 16,
+  "batch_timeout_ms": null,
+  "decode_ms": 4079.7721640000013,
+  "decode_steps": 53,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 6848.425633,
+  "engine": {
+    "attention": "fast",
+    "cuda_graphs": false,
+    "fused_norm": true,
+    "gemm": "fused",
+    "op_timing": false,
+    "output": "gpu"
+  },
+  "executor_busy_fraction": 0.9998754015819509,
+  "executor_idle_ms": 0.8533029999989594,
+  "gpu_busy_ms": 6846.807438850403,
+  "gpu_decode": {
+    "calls": 53,
+    "gpu_ms": 4079.2784242630005,
+    "op_ms": {},
+    "rows": 495
+  },
+  "gpu_prefill": {
+    "calls": 24,
+    "gpu_ms": 2767.5290145874023,
+    "op_ms": {},
+    "rows": 1782
+  },
+  "host_overhead_ms": 0.7648911495980428,
+  "ignore_eos": true,
+  "load_ms": 1125.797758,
+  "mean_decode_batch": 9.339622641509434,
+  "model_dir": "/home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 519,
+  "p95_total_ms": 6806.000465,
+  "prefill": "serial",
+  "prefill_calls": 24,
+  "prefill_ms": 2767.800166,
+  "queue_ms": {
+    "max": 4004.705309,
+    "mean": 1760.8369443333331,
+    "p50": 1260.614664,
+    "p95": 3936.502742,
+    "p99": 4004.705309
+  },
+  "requests": 24,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 0.5837264150943396,
+  "status": "completed",
+  "tokens_per_second": 75.78384110636074,
+  "total_ms": {
+    "max": 6848.411547,
+    "mean": 4656.471462291667,
+    "p50": 4805.008304,
+    "p95": 6806.000465,
+    "p99": 6848.411547
+  },
+  "ttft_ms": {
+    "max": 4072.771598,
+    "mean": 1876.16195125,
+    "p50": 1330.713066,
+    "p95": 4004.703832,
+    "p99": 4072.771598
+  },
+  "warmup_ms": 5172.604991
+}

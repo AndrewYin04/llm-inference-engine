@@ -72,26 +72,35 @@ step; Occ. is the mean fraction of slots in use per decode step.}
 \paragraph{Scheduling.} With the original engine, continuous batching raised
 throughput \schedNaiveThroughput$\times$ over fixed batching at
 \schedNaiveLatency$\times$ the p95 latency, meeting both proposal targets
-(at least 1.25$\times$, at most 1.25$\times$). Fixed batching needed more decode
-steps for the same tokens because a group runs as long as its longest member;
-continuous batching kept more slots busy. With the optimized engine on this
-GPU the gain fell to \schedOptThroughput$\times$ (p95 \schedOptLatency$\times$).
-The custom decode GEMM made a step's cost grow with its batch size (14\,ms at
-one row against 24\,ms at 16), so the extra rows that continuous batching packs
-into each step are no longer nearly free, and prefill, which continuous
-batching does not speed up, dominates the remaining time. On a GH200, tensor
-cores make a 16-row step cost about the same as a 1-row step, which is the
-regime where continuous batching pays most.
+(at least 1.25$\times$, at most 1.25$\times$). Fixed batching needed 872
+decode steps for the same tokens, because a group runs as long as its longest
+member while finished slots idle (occupancy 0.39); continuous batching needed
+420 steps at occupancy 0.82. With the optimized engine on this GPU the gain
+fell to \schedOptThroughput$\times$ (p95 \schedOptLatency$\times$), below the
+throughput target. Continuous batching still halved the number of steps, but
+the custom decode GEMM makes a step's cost grow with its rows: 13.7\,ms at one
+row, 19.0\,ms in fixed batching's average step, and 30.3\,ms in continuous
+batching's fuller steps. Halving the steps while making each 1.6$\times$ longer
+leaves 1.12$\times$. The scheduler's benefit therefore depends on how step cost
+grows with batch size. With the original engine, cuBLAS's step cost was nearly
+flat between a few rows and 16 (85.9\,ms in fixed batching's steps, 95.4\,ms
+in continuous batching's fuller ones), so extra rows were almost free, as they
+are on a GPU whose tensor cores leave projections bandwidth-bound, such as the
+GH200.
 
-\paragraph{Engine.} The custom decode GEMM gave the largest single step,
-because cuBLAS on Turing runs BF16 GEMMs with two or more rows 5.6$\times$
-slower per byte of weights than with one row. Selecting the token on the GPU
-removed nearly all host overhead (the CPU scanning 128,256 logits per row).
-Batched prefill helped because a 512-token pass amortizes the weights over
-more rows. CUDA graphs had no measurable effect here: one kernel launch costs
-\launchUs\,$\mu$s, so a step's 165 (optimized) to 260 (original) launches
-cost 0.2--0.35\,ms, small against a 24\,ms step. The cuBLASLt control shows that tuning cuBLAS
-algorithms did not help on this GPU.
+\paragraph{Engine.} The custom decode GEMM gave the largest single step
+(2.0$\times$), because cuBLAS on Turing runs BF16 GEMMs with two or more rows
+5.6$\times$ slower per byte of weights than with one row; it also serves the
+logits projection, which is why the fused output kernel then added nothing.
+Selecting the token on the GPU cut host overhead from 2.2\,s to 5\,ms per run;
+the CPU had been scanning 128,256 logits per row. The new attention kernel
+raised throughput 14\%. Fused norms and fused QKV/gate-up projections added
+0--4\% each, and tuned cuBLASLt nothing. Batched prefill changed this
+workload by under 2\%, because its prompts are a small share of the work, but
+raised throughput 16\% on a short-output workload where prefill dominates. CUDA graphs had no
+measurable effect: one kernel launch costs \launchUs\,$\mu$s, so a step's
+165 (optimized) to 260 (original) launches cost 0.2--0.35\,ms against a
+30\,ms step.
 
 \subsection{Where the time goes}
 
@@ -102,11 +111,12 @@ algorithms did not help on this GPU.
 \input{generated/ops}
 \end{table}
 
-Table~\ref{tab:ops} splits decode GPU time by operation. Projections dominate
-both engines; the output projection over the 128,256-token vocabulary is the
-second largest cost. Attention fell from the third largest cost to a few
-percent. By Amdahl's law, the remaining speedup available from everything
-except projections and output is small on this GPU.
+Table~\ref{tab:ops} splits decode GPU time by operation. Projections take
+about 70\% in both engines, and the output projection over the 128,256-token
+vocabulary 17--25\%. Attention fell from 12.5\,ms (13\%) to 0.9\,ms (3\%) per
+step. By Amdahl's law, every other operation together is under 2\% of
+optimized decode time, so further gains on this GPU must come from the
+projections.
 
 \begin{table}
 \caption{Attention kernel time, one layer, original against optimized.}
@@ -116,7 +126,7 @@ except projections and output is small on this GPU.
 \end{table}
 
 Table~\ref{tab:attention} shows the attention kernel alone. The new kernel is
-10--47$\times$ faster in decode and 6--9$\times$ in prefill. The gain is
+10--54$\times$ faster in decode and 6--9$\times$ in prefill. The gain is
 largest for a single long sequence, where the original kernel's serial walk
 over the context with two barriers per token leaves the GPU idle. With 16 rows
 both kernels have more parallel work, and the new kernel is limited by reading
@@ -155,8 +165,22 @@ throughput measured with all requests submitted at once.}
 
 With requests arriving over time (Figure~\ref{fig:load}), continuous batching
 starts a new request within one decode step, while fixed batching makes it
-wait for the running group. Continuous batching kept p95 time to first token
-below 0.7\,s at every load we tried, while fixed batching's grew with load.
+wait for the running group. Up to the measured capacity (load 1.0), continuous
+batching kept p95 time to first token at 0.42--0.74\,s against 2.6--5.5\,s for
+fixed batching, and p95 latency 22--27\% lower. Beyond capacity both queue
+without bound and their p95 latencies converge.
+
+Decode cost also depends on context length. With 16 requests whose contexts
+grew to 576--1,024 tokens, the original attention kernel's decode step grew
+from 50 to 70\,ms, while the new kernel's stayed at 36--38\,ms
+(Table~\ref{tab:context}).
+
+\begin{table}
+\caption{Decode GPU time per step as context grows, 16 requests, optimized engine except attention.}
+\label{tab:context}
+\small
+\input{generated/context}
+\end{table}
 
 \subsection{Limitations}
 

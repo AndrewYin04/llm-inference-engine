@@ -14,7 +14,7 @@ Continuous batching, the optimized kernels, the benchmark suite, the report, and
 | --- | --- | --- |
 | Model loader | BF16 checkpoint loading, configuration and tensor checks, RoPE factor read from `config.json`, fused weight layout | Loaded on Vista (GH200) and on the MSI (GTX 1650 Ti) |
 | Transformer executor | Shared prefill/decode, batched prefill, up to 16 active request slots, every optimization a run-time switch | All 16 kernel/projection combinations pass the executor contracts on the MSI |
-| Attention and KV cache | Original kernel and a grouped-query kernel; fixed 1 GiB cache across 16 slots | Both match PyTorch; optimized kernel 10-47x faster in decode on the MSI |
+| Attention and KV cache | Original kernel and a grouped-query kernel; fixed 1 GiB cache across 16 slots | Both match PyTorch; optimized kernel 10-54x faster in decode on the MSI |
 | Norms, RoPE, activation | Original kernels and fused, vectorized replacements | Both match PyTorch |
 | Projections and output | cublasGemmEx, fused, tuned cuBLASLt, and a custom decode GEMM; CPU, GPU, and fused token selection | All match within tolerance; engine at least as close to FP32 as Hugging Face BF16 |
 | Scheduler | Fixed and continuous batching, timed arrivals, group timeout, batched prefill | CPU and ThreadSanitizer tests pass |
