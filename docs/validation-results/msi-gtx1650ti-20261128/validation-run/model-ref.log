@@ -1,0 +1,5 @@
+failed: /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/model-reference-baseline.json
+failed: /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/model-reference-optimized.json
+Traceback (most recent call last):
+  File "<stdin>", line 8, in <module>
+KeyError: 'status'

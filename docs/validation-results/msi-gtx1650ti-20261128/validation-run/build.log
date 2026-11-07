@@ -1,0 +1,15 @@
+-- Configuring done (0.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/agent/school/llm-inference-engine/build-suite-sm75
+[ 12%] Built target inference_runtime
+[ 31%] Building CUDA object CMakeFiles/kernel_bench.dir/tests/kernel_bench.cu.o
+[ 43%] Built target inference_engine
+[ 56%] Building CXX object CMakeFiles/inference.dir/engine/main.cpp.o
+[ 56%] Building CXX object CMakeFiles/engine_contract.dir/tests/engine_contract.cpp.o
+[ 68%] Built target runtime_test
+[ 75%] Linking CXX executable engine_contract
+[ 75%] Built target engine_contract
+[ 81%] Linking CXX executable inference
+[ 81%] Built target inference
+[ 87%] Linking CUDA executable kernel_bench
+[100%] Built target kernel_bench

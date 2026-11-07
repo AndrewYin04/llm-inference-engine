@@ -1,0 +1,69 @@
+/home/agent/school/llm-inference-engine/build-suite-sm75/inference --model /home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct --input /home/agent/school/llm-inference-engine/results/msi/run-suite-full/bench/workloads/mixed.json --output /home/agent/school/llm-inference-engine/results/msi/run-suite-full/bench/runs/ladder-+gpu-select-r2.jsonl --policy continuous --batch-size 16 --warmup --output-mode gpu --ignore-eos
+{
+  "batch_size": 16,
+  "batch_timeout_ms": null,
+  "decode_ms": 40381.81664700001,
+  "decode_steps": 419,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 52312.756491,
+  "engine": {
+    "attention": "naive",
+    "cuda_graphs": false,
+    "fused_norm": false,
+    "gemm": "separate",
+    "op_timing": false,
+    "output": "gpu"
+  },
+  "executor_busy_fraction": 0.9999408936135774,
+  "executor_idle_ms": 3.0920179999884567,
+  "gpu_busy_ms": 52304.19071769714,
+  "gpu_decode": {
+    "calls": 419,
+    "gpu_ms": 40377.32906913757,
+    "op_ms": {},
+    "rows": 5507
+  },
+  "gpu_prefill": {
+    "calls": 64,
+    "gpu_ms": 11926.86164855957,
+    "op_ms": {},
+    "rows": 7229
+  },
+  "host_overhead_ms": 5.473755302868085,
+  "ignore_eos": true,
+  "load_ms": 1173.42281,
+  "mean_decode_batch": 13.143198090692124,
+  "model_dir": "/home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 5571,
+  "p95_total_ms": 50139.451346,
+  "prefill": "serial",
+  "prefill_calls": 64,
+  "prefill_ms": 11927.847826000001,
+  "queue_ms": {
+    "max": 40008.847417,
+    "mean": 16536.26487698438,
+    "p50": 15189.119751,
+    "p95": 34651.623127,
+    "p99": 40008.847417
+  },
+  "requests": 64,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 0.8214498806682577,
+  "status": "completed",
+  "tokens_per_second": 106.49410150960878,
+  "total_ms": {
+    "max": 52312.739672,
+    "mean": 27495.76635732812,
+    "p50": 28311.321129,
+    "p95": 50139.451346,
+    "p99": 52312.739672
+  },
+  "ttft_ms": {
+    "max": 40080.334786,
+    "mean": 16722.637499265627,
+    "p50": 15264.168483,
+    "p95": 35063.384468,
+    "p99": 40080.334786
+  },
+  "warmup_ms": 6778.94255
+}
