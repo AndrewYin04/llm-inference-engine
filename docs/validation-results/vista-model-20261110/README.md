@@ -1,8 +1,10 @@
 # Vista full-model smoke test — November 10, 2026
 
-Evidence source: Rayaan's terminal output supplied in chat. Codex did not execute
-the remote run. Original JSON/JSONL artifacts have not yet been copied from Vista;
-this record does not recreate or replace those files.
+Evidence source: Rayaan's Vista terminal output and the original JSON/JSONL
+artifacts copied back from Vista. Codex did not execute the remote run. Local
+verification confirmed all 21 kernel comparisons passed, the corrected loader,
+CUDA kernel, and Python reference hashes match the local committed source, and
+the generation files consistently record two requests and 72 output tokens.
 
 ## Configuration and correction
 
@@ -55,11 +57,11 @@ much slower than the second; its cause has not been profiled. With two requests,
 the reported p95 is the slower request's latency. These observations establish
 end-to-end generation, not a representative performance benchmark or speedup.
 
-## Original files to retain
+## Original files retained
 
-From Vista's `results/model-20261110-142149/`, copy `prompts.json`,
-`requests.json`, `results.jsonl`, `results.jsonl.summary.json`, and `answers.jsonl`.
-Also copy the corrected kernel report named above. Source/binary hashes in that
+This directory includes `prompts.json`, `requests.json`, `results.jsonl`,
+`results.jsonl.summary.json`, and `answers.jsonl` from Vista's
+`results/model-20261110-142149/`, plus the corrected kernel report named above. Source/binary hashes in that
 report help identify the tested build despite the direct source-file transfer.
 
 Full-model PyTorch logits comparison, model-backed executor contracts, sanitizer

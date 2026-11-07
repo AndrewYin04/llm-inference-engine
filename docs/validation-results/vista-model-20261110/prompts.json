@@ -1,0 +1,12 @@
+[
+  {
+    "id": 1,
+    "prompt": "What is the capital of France? Answer in one sentence.",
+    "max_new_tokens": 32
+  },
+  {
+    "id": 2,
+    "prompt": "Explain what a mutex does in two sentences.",
+    "max_new_tokens": 64
+  }
+]
