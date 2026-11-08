@@ -59,6 +59,7 @@ allows.
 module load gcc/13.2.0 cuda/12.5 python3
 source .venv-vista/bin/activate
 cd /path/to/your/llm-inference-engine
+command -v nsys ncu compute-sanitizer   # if nsys or ncu is missing: module spider nsight
 squeue -j "$SLURM_JOB_ID" -o "%.10M %.10L"   # elapsed and remaining time
 scripts/run_suite.sh --model "$MODEL_DIR" --arch 90 --python "$(command -v python)" \
   --out "results/vista-$(date +%Y%m%d-%H%M)" 2>&1 | tee "results/vista-$(date +%Y%m%d-%H%M).log"
