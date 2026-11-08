@@ -18,6 +18,8 @@ On Linux, add `-DENABLE_TSAN=ON` in a separate CPU build to check concurrency wi
 
 ## GPU checks
 
+For model-free attention/cache validation and CUDA-event timings without Python packages, see [Tu's checkpoint demo](checkpoint-attention-demo.md). It adds unequal-length, reordered-slot, multi-layer, and untouched-cache checks against a scalar CPU reference. It complements the full-model checks below.
+
 Build on Vista using the README commands and install `python/requirements.txt`. Use a new report path for each run.
 
 ```sh
