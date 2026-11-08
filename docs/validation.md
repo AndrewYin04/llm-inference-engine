@@ -2,6 +2,8 @@
 
 The small test suite checks public request behavior and numerical outputs.
 
+Rayaan's [November 10 Vista validation](validation-results/vista-validation-20261110/README.md) passed model comparisons, executor contracts, GPU sanitizers, and CPU ThreadSanitizer checks for the earlier paged-cache engine with the RoPE correction. Those original records are retained. A full GPU rerun of the combined fixed-slot engine and input-thread runtime remains pending.
+
 ## CPU tests
 
 ```sh
