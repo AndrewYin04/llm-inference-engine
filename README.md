@@ -47,7 +47,7 @@ Baseline code already existing in someone's area does not mean that owner's task
 
 Tu's concrete first task and the attention/cache data layout are described in [Tu's attention and KV-cache work plan](docs/tu-attention-plan.md).
 
-For the progress checkpoint, [Tu's model-free attention/cache demo](docs/checkpoint-attention-demo.md) provides focused cache-isolation and attention checks plus baseline GPU timings, without model weights or Python packages. This work is on `feature/tu-attention-checkpoint`, based on the fixed-cache inference baseline. GPU results must be obtained on Vista; passing the CPU fixture test alone does not establish CUDA correctness.
+For the progress checkpoint, [Tu's model-free attention/cache demo](docs/checkpoint-attention-demo.md) provides focused cache-isolation and attention checks plus baseline GPU timings, without model weights or Python packages. This work is on `feature/tu-attention-checkpoint`, based on the fixed-cache inference baseline. Tu completed six fixed-cache attention/cache cases on Vista with no cache mismatches and a clean memcheck, and recorded CUDA-event timings. The [original reports and logs](docs/checkpoint-evidence/attention-20261110-142939/) identify the tested source. These component checks are separate from the combined engine model comparison described above.
 
 ## Code map and execution contract
 
