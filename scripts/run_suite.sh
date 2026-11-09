@@ -37,6 +37,10 @@ if [ -z "$MODEL" ] || [ -z "$ARCH" ]; then
     echo "usage: scripts/run_suite.sh --model DIR --arch SM [options]" >&2
     exit 2
 fi
+if [ ! -f "$MODEL/model.safetensors" ] || [ ! -f "$MODEL/config.json" ]; then
+    echo "no model.safetensors and config.json in $MODEL" >&2
+    exit 2
+fi
 MODEL=$(cd "$MODEL" && pwd)
 OUT=${OUT:-$ROOT/results/suite-$(hostname -s)-$(date +%Y%m%d-%H%M%S)}
 if [ -e "$OUT" ]; then
