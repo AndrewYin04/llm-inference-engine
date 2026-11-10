@@ -11,11 +11,11 @@ The project target is at least 25% higher throughput with p95 request latency no
 - **CPU scheduling:** read requests on one CPU thread, queue them for the GPU runner, manage batches and token limits, and report completed responses
 - **GPU inference:** keep model weights and a fixed key/value cache with one slot per active request in GPU memory, process prompts, and generate tokens through the transformer layers
 - **Text tools:** use the model's tokenizer to convert text to token IDs and generated IDs back to text
-- **Evaluation:** compare isolated and batched engine outputs and measure throughput, time to first token, and request latency
+- **Evaluation:** compare numerical outputs against PyTorch and measure throughput, time to first token, and request latency
 
 The scheduler uses three executor operations: `prefill` processes a prompt and returns its first generated token, `decode_step` advances a batch by one token per request, and `release` frees a request's cache. This boundary lets scheduling policies share the same inference code. The cache reserves 1 GiB for up to 16 active requests of 2,048 tokens each.
 
-The implementation uses C++20 and CUDA with cuBLAS for matrix projections. The selected model is BF16 Llama 3.2 1B Instruct, targeting one Vista GH200 GPU node at TACC. Python supplies text tools; the C++/CUDA executable accepts token IDs and has no Python runtime dependency.
+The implementation uses C++20 and CUDA with cuBLAS for matrix projections. The selected model is BF16 Llama 3.2 1B Instruct, targeting one Vista GH200 GPU node at TACC. Python supplies text tools and reference checks; the C++/CUDA executable accepts token IDs and has no Python runtime dependency.
 
 ## Build and run
 
@@ -71,14 +71,6 @@ cmake --build build-cpu --parallel
 ctest --test-dir build-cpu --output-on-failure
 ```
 
-On Windows with MSYS2, use the `MinGW Makefiles` generator and `mingw32-make`.
-
-The GPU smoke check compares isolated and batched requests, reordered IDs, reused cache slots, and the 16-request capacity:
-
-```sh
-./build/engine_contract --model /path/to/llama-1b --contracts
-```
-
-The CPU tests cover runtime behavior and tokenizer input/output. CPU tests do not establish GPU correctness.
+On Windows with MSYS2, use the `MinGW Makefiles` generator and `mingw32-make`. See [testing](docs/validation.md) for the model comparison and GPU memory check.
 
 The [project proposal](continuous-batching-project-proposal.pdf) describes the research goals. The inference code adapts Tiny-vLLM; [third-party sources](THIRD_PARTY.md) records attribution, and [AI disclosure](AI_LOG.md) records assistance.

@@ -6,6 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
+import reference
 import tokenizer
 
 
@@ -51,6 +52,14 @@ class ToolTests(unittest.TestCase):
             with self.subTest(records=records):
                 with self.assertRaises(ValueError):
                     tokenizer.prepare_requests(records, FakeTokenizer(), plain=True)
+
+    def test_logit_comparison(self):
+        self.assertTrue(reference.compare_logits([0.2, 101.5], [0.0, 100.0])["passed"])
+        self.assertFalse(reference.compare_logits([0.3, 103.0], [0.0, 100.0])["passed"])
+        for actual, expected in [([], []), ([1], [1, 2]), ([float("nan")], [1])]:
+            with self.subTest(actual=actual, expected=expected):
+                with self.assertRaises(ValueError):
+                    reference.compare_logits(actual, expected)
 
     def test_existing_output_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
