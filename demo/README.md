@@ -31,7 +31,7 @@ Keyboard shortcuts: **1–4** switch views, **Space** plays/pauses, and **Right 
 
 The generation run uses a **paged cache**; the component study uses a **fixed 1 GiB cache**. They are separate experiments. The dashboard neither combines their timing into an end-to-end estimate nor claims a measured optimization or continuous-batching speedup.
 
-The generation log has no per-token timestamps. Answers therefore appear only at measured completion; the UI does not manufacture token streaming. “Active” includes waiting between decode steps and is not a GPU utilization measurement. The reported 138.3 output tokens/s is one two-request smoke run, without controlled warmup or repeated throughput measurements. Model loading is measured separately from the processing interval. Token totals include the engine's recorded EOS token.
+The generation log has no per-token timestamps. Answers therefore appear only at measured completion; the UI does not manufacture token streaming. “Decode” includes waiting between decode steps and is not a GPU utilization measurement. The reported 138.3 output tokens/s is one two-request smoke run, without controlled warmup or repeated throughput measurements. Model loading is measured separately from the processing interval. Token totals include the engine's recorded EOS token.
 
 ## Data and updates
 
