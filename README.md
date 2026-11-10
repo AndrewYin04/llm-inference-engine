@@ -18,15 +18,21 @@ For a fresh clone that has only the remote branch, use `git switch --track origi
 
 | Component | Present in source | Validation or remaining work |
 | --- | --- | --- |
-| Model loader | Configuration, tensor shape/type/offset checks; owned GPU buffers | Real-checkpoint CUDA execution still needs validation |
-| Transformer executor | Shared prefill/decode, greedy selection, up to 16 active request slots | GPU compilation and numerical checks are not established by CPU tests |
-| KV cache and attention | Fixed storage of 1 GiB across 16 request slots, batched K/V writes, causal grouped-query attention | GPU correctness, sanitizer runs, context scaling, profiling, optimization |
-| Fixed-batch scheduler | EOS/length stopping, early completion reporting, cleanup | CPU contract tests exist; real-GPU measurements remain |
+| Model loader | Configuration, tensor shape/type/offset checks; owned GPU buffers | BF16 checkpoint loaded on Vista; broader loader/executor contracts remain |
+| Transformer executor | Shared prefill/decode, greedy selection, up to 16 active request slots | CUDA build and two-request generation passed; full-model logits comparison remains |
+| KV cache and attention | Fixed storage of 1 GiB across 16 request slots, batched K/V writes, causal grouped-query attention | Existing model-free fixtures passed; broader cache coverage, sanitizers, scaling, and optimization remain |
+| Fixed-batch scheduler | EOS/length stopping, early completion reporting, cleanup | CPU contracts and two-request GPU smoke test passed; controlled benchmarks remain |
 | Continuous scheduler | Not implemented | Refill slots as requests finish, retaining the same executor |
-| Text tools and references | Tokenizer encode/decode and full-model comparison | Model comparison must run on the class GPU |
+| Text tools and references | Tokenizer encode/decode and full-model comparison | Tokenizer and kernel references exercised on Vista; full-model reference comparison remains |
 | Performance evaluation | Offline fixed-batch result and summary files | Controlled workload matrix, profiling, and fixed/continuous comparisons |
 
-The five baseline commits through `1cf016d` separate the runtime, CUDA kernels, model execution, command and tokenizer, and reference checks. Both CPU CTest entries pass, covering the runtime and four Python unit tests. Python tests use tokenizer fakes and do not establish real-model compatibility. CUDA compilation, numerical model checks, sanitizers, and profiling remain pending. No GPU performance improvement is claimed here. See [validation instructions](docs/validation.md) for the GPU runs and [AI disclosure](AI_LOG.md) for earlier review records.
+The Vista records below describe the earlier paged-cache implementation. This branch keeps the simplified fixed-slot cache and input thread. A full GPU run of the combined source remains to be recorded.
+
+Aaron's November 9 commits added the baseline and contracts (`8ce291e`), simplified dependencies and removed the upstream checkout (`775deed`), then targeted Vista (`5fc56fe`). Their commit/disclosure notes explicitly leave CUDA compilation, numerical model checks, sanitizers, and profiling pending. No GPU performance improvement is claimed here.
+
+Subsequent November 10 Vista runs established a successful CUDA build with GCC 13.2/CUDA 12.5, all three registered CTest suites passing, and 21 model-free kernel reference comparisons passing. The initial RoPE tests used factor 32; the downloaded pinned checkpoint specifies factor 8. After correcting the loader, CUDA kernel, and Python reference together, the user reported a passing corrected kernel check and successful two-request generation on an NVIDIA GH200. The recorded run generated 72 tokens in 520.64 ms (138.29 output tokens/s), with model loading measured separately at 1,504.30 ms. This is a single smoke-test observation, without a controlled warm-up or repeated measurements; it is not evidence of a scheduler speedup or representative benchmark throughput.
+
+See the [committed build/test evidence](docs/validation-results/vista-midterm/) and [model smoke-test record](docs/validation-results/vista-model-20261110/README.md). The latter records user-provided terminal output; original model artifacts still need transfer from Vista. Full-model numerical comparison, model-backed executor contracts, sanitizers, and profiling remain pending. The installed PyTorch used for kernel references is CPU-only; `python/reference.py` requires CUDA-enabled PyTorch. See [validation instructions](docs/validation.md).
 
 ## Team ownership
 
@@ -84,7 +90,7 @@ Team members: the shared Stockyard directory is `/work/11856/tud/379k-transforme
 Requirements: CMake 3.24 or newer, a C++20 compiler, and CUDA 12 or newer. The default GPU target is `sm_90` for Vista's Hopper GPU. Build on Vista because its Grace CPU uses Arm. Run the GPU commands below in a Vista GPU allocation, such as `gh-dev`; see the [Vista guide](https://docs.tacc.utexas.edu/hpc/vista/) for access and job setup.
 
 ```sh
-module load gcc cuda
+module load gcc/13.2.0 cuda/12.5
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=90
 cmake --build build --parallel
 ```
