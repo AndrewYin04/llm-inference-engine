@@ -4,7 +4,67 @@ This project studies how CPU request scheduling affects GPU transformer inferenc
 
 Fixed batching admits a group of requests and waits for the whole group to finish before admitting another. Continuous batching fills available slots as individual requests finish. Comparing the two policies with the same model and GPU separates scheduler effects from model computation.
 
-The project target is at least 25% higher throughput with p95 request latency no more than 25% above the baseline, using workloads with at least 16 requests. These are evaluation targets, not measured results.
+The proposal targets at least 16 simultaneously active requests and at least 25% higher throughput with p95 request latency no more than 25% above the fixed-batch baseline on the same mixed-length workload. These are evaluation targets, not measured results. Use generated output tokens per second for the implementation's throughput measurement.
+
+## Current implementation status
+
+The implementation is on `feature/inference-baseline`. To use it after cloning:
+
+```sh
+git switch feature/inference-baseline
+```
+
+For a fresh clone that has only the remote branch, use `git switch --track origin/feature/inference-baseline` instead. This branch contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed from this branch.
+
+| Component | Present in source | Validation or remaining work |
+| --- | --- | --- |
+| Model loader | Configuration, tensor shape/type/offset checks; owned GPU buffers | Real-checkpoint CUDA execution still needs validation |
+| Transformer executor | Shared prefill/decode, greedy selection, up to 16 active request slots | GPU compilation and numerical checks are not established by CPU tests |
+| KV cache and attention | Fixed storage of 1 GiB across 16 request slots, batched K/V writes, causal grouped-query attention | GPU correctness, sanitizer runs, context scaling, profiling, optimization |
+| Fixed-batch scheduler | EOS/length stopping, early completion reporting, cleanup | CPU contract tests exist; real-GPU measurements remain |
+| Continuous scheduler | Not implemented | Refill slots as requests finish, retaining the same executor |
+| Text tools and references | Tokenizer encode/decode and full-model comparison | Model comparison must run on the class GPU |
+| Performance evaluation | Offline fixed-batch result and summary files | Controlled workload matrix, profiling, and fixed/continuous comparisons |
+
+The five baseline commits through `1cf016d` separate the runtime, CUDA kernels, model execution, command and tokenizer, and reference checks. Both CPU CTest entries pass, covering the runtime and four Python unit tests. Python tests use tokenizer fakes and do not establish real-model compatibility. CUDA compilation, numerical model checks, sanitizers, and profiling remain pending. No GPU performance improvement is claimed here. See [validation instructions](docs/validation.md) for the GPU runs and [AI disclosure](AI_LOG.md) for earlier review records.
+
+## Team ownership
+
+These responsibilities come from the committed [proposal](continuous-batching-project-proposal.pdf); this table maps them onto today's files rather than assigning new work. The owners should confirm any later team changes.
+
+| Owner | Responsibility | Starting points |
+| --- | --- | --- |
+| Tu Duong | Validate and optimize decode attention and KV-cache updates; measure memory behavior and context-length scaling | `engine/kernels.cu`, cache lifecycle in `engine/engine.cu`, engine smoke and model reference checks |
+| Aaron Cheng | Normalization, RoPE, residual and activation kernels; launch, occupancy, and memory analysis | `engine/kernels.cu`; Aaron also committed the shared baseline infrastructure |
+| Andrew Yin | Scheduler, continuous batching, batch preparation, coordination, and end-to-end latency | `engine/runtime.cpp`, `engine/executor.h`, `tests/runtime_test.cpp` |
+| Rayaan Hasan | Matrix projections and output-path optimization; numerical validation and throughput | `Engine::State::project` and logits/selection in `engine/engine.cu` |
+
+Baseline code already existing in someone's area does not mean that owner's task is complete. Each owner must understand it, establish correctness, and provide measurements for a bounded change. Coordinate edits because multiple owners share `engine/kernels.cu` and `engine/engine.cu`.
+
+Tu's concrete first task and the attention/cache data layout are described in [Tu's attention and KV-cache work plan](docs/tu-attention-plan.md).
+
+## Code map and execution contract
+
+```text
+prompts.json
+  -> python/tokenizer.py encode
+  -> requests.json (token IDs)
+  -> engine/main.cpp
+  -> run_fixed_batches in engine/runtime.cpp
+  -> Executor: prefill / decode_step / release
+  -> Engine in engine/engine.cu
+  -> CUDA operations in engine/kernels.cu + cuBLAS projections
+  -> results.jsonl + summary
+  -> python/tokenizer.py decode
+```
+
+- `prefill(id, prompt)` reserves a free cache slot, consumes the prompt, and returns its first generated token. The cache contains the prompt, not that returned token yet.
+- `decode_step(ids, last_tokens)` consumes one token for each selected request and returns the next token. Output rows correspond to the input ID order, not necessarily slot order. Requests can have unequal cached lengths.
+- `release(id)` makes that request's slot available for reuse.
+- An `Engine` must be used by its creating thread. One CPU input thread parses the request file, then converts records and feeds a bounded queue while the main thread runs inference. Record conversion can overlap GPU work. The input does not specify timed arrivals.
+- The same position-aware attention path serves prefill and decode. Numerical changes to that shared path can affect both.
+
+The baseline already batches KV writes into one kernel per layer and projects only the final prompt row to vocabulary logits. These are existing behaviors. It still transfers full logits to the CPU for greedy selection.
 
 ## Design
 
@@ -59,7 +119,11 @@ python python/tokenizer.py decode --model /path/to/llama-1b --input results.json
 
 Each request needs a unique nonnegative ID, 1 to 512 prompt tokens, and a positive output-token limit. Prompt plus requested output must fit 2,048 tokens. Generation is greedy and stops at EOS or the output limit. Use new output filenames for each run.
 
-The program writes completed requests to `results.jsonl` and aggregate timings to `results.jsonl.summary.json`. Model loading is measured separately from request processing. The input thread reads the request file and converts its records while the GPU runner consumes fixed batches. Request times start when the runner starts, so they include waiting for input and earlier batches. A later invalid request can leave earlier completed results in the output; failed runs exit with an error and do not write a completed summary.
+The program writes completed requests to `results.jsonl` and aggregate timings to `results.jsonl.summary.json`. Model loading is measured separately from request processing. The input thread parses the file before queueing requests, then converts records while the GPU runner consumes fixed batches. Request times start when the runner starts, so they include waiting for input and earlier batches. A later invalid request can leave earlier completed results in the output; failed runs exit with an error and do not write a completed summary.
+
+Prefill is serial. Finished requests are reported immediately, but replacement requests are admitted only after the current fixed group finishes. `decode_ms` accumulates the duration of whole decode steps in which a request participates; it is not that request's exclusive GPU time.
+
+Only fixed batching is currently selectable; there is no `--policy continuous` option. For the eventual study, first compare fixed and continuous scheduling with identical GPU math, then compare an optimized engine against that baseline. Freeze inputs, model revision, precision, output/stop rules, and measurement settings. Retain an unoptimized attention path for paired comparisons.
 
 ## Tests and sources
 
