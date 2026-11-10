@@ -169,6 +169,7 @@
   $('timeline-zoom').addEventListener('change',renderReplay);
   $('sim-play').addEventListener('click',toggleSim);$('sim-step').addEventListener('click',stepSim);$('sim-reset').addEventListener('click',()=>{stopSim();simStep=0;renderSim();});
   ['sim-workload','sim-capacity'].forEach(id=>$(id).addEventListener('change',()=>{stopSim();simStep=0;renderSim();}));
+  $('open-architecture').addEventListener('click',()=>{pauseReplay();$('architecture-dialog').showModal();});
   $('about-replay').addEventListener('click',()=>dialog('Reading this replay',data.generation.notes.concat(data.attention.notes)));
   $('keyboard-help').addEventListener('click',()=>dialog('Presentation shortcuts',['1–4: switch views. Space: play or pause the current replay or sandbox. Right arrow: advance one event or iteration.','Use 0.05× for a ten-second walkthrough of the recorded half-second run. The sandbox uses its own illustrative iteration clock.','The expand button requests full screen when the browser supports it. All views also work offline from the downloaded repository.']));
   $('close-dialog').addEventListener('click',()=>$('about-dialog').close());
@@ -176,7 +177,7 @@
   $('present').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else{document.body.classList.toggle('presentation');toast('Presentation layout toggled.');}}catch{document.body.classList.toggle('presentation');toast('Presentation layout toggled.');}});
   $('download-bundle').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));const a=el('a');a.href=url;a.download='observatory-replay.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
   $('import-bundle').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>2*1024*1024)throw Error('Choose a replay bundle smaller than 2 MiB.');loadBundle(JSON.parse(await file.text()));$('import-status').textContent='Loaded '+file.name+' locally.';toast('Replay data updated.');}catch(error){$('import-status').textContent=error.message;}finally{e.target.value='';}});
-  document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.target.isContentEditable||['INPUT','SELECT','TEXTAREA','BUTTON','A'].includes(e.target.tagName)||$('about-dialog').open)return;
+  document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.target.isContentEditable||['INPUT','SELECT','TEXTAREA','BUTTON','A'].includes(e.target.tagName)||document.querySelector('dialog[open]'))return;
     if(['1','2','3','4'].includes(e.key)){showView(['replay','attention','scheduler','evidence'][Number(e.key)-1]);return;}
     if(e.key===' '&&(view==='replay'||view==='scheduler')){e.preventDefault();view==='replay'?toggleReplay():toggleSim();}
     if(e.key==='ArrowRight'&&(view==='replay'||view==='scheduler')){e.preventDefault();view==='replay'?nextEvent():stepSim();}

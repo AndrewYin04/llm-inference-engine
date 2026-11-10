@@ -25,7 +25,7 @@
 </nav><div class="navigation-label">A SYSTEMS PROJECT, MADE VISIBLE</div></div>
 <main id="main">
 <section id="view-replay" class="view">
-  <div class="section-heading"><div><div class="eyebrow">FROM WEIGHTS TO WORDS</div><h1>Watch a batch think<span class="orange">.</span></h1><p class="lead">Real prompts. Real GPU execution. Replayed at a human pace.</p></div><div class="heading-actions"><span class="badge amber">Recorded run</span><button class="quiet-button" id="about-replay" type="button">About this replay ↗</button></div></div>
+  <div class="section-heading"><div><div class="eyebrow">FROM WEIGHTS TO WORDS</div><h1>Watch a batch think<span class="orange">.</span></h1><p class="lead">Real prompts. Real GPU execution. Replayed at a human pace.</p></div><div class="heading-actions"><span class="badge amber">Recorded run</span><button class="button secondary" id="open-architecture" type="button" aria-haspopup="dialog">How inference works</button><button class="quiet-button" id="about-replay" type="button">About this replay ↗</button></div></div>
   <div class="metric-grid">
     <div class="metric"><span class="metric-label">RECORDED THROUGHPUT</span><div class="metric-value"><span id="throughput">—</span><small>tok/s</small></div><span class="metric-context">One smoke run · no warmup control</span></div>
     <div class="metric"><span class="metric-label">PROCESSING TIME</span><div class="metric-value"><span id="elapsed">—</span><small>ms</small></div><span class="metric-context">Model loading measured separately</span></div>
@@ -78,6 +78,25 @@
 </main>
 <footer><span>THE TRANSFORMERS <span class="footer-divider">/</span> ECE 379K · Fall 2026</span><span>Recorded evidence · No live GPU connection</span><button id="keyboard-help" class="quiet-button" type="button">Keyboard shortcuts</button></footer>
 <dialog id="about-dialog"><div class="dialog-heading"><h2>Reading this replay</h2><button id="close-dialog" class="icon-button" type="button" aria-label="Close">×</button></div><div id="dialog-content"></div></dialog>
+<dialog id="architecture-dialog" aria-labelledby="architecture-title">
+  <div class="dialog-heading"><div><span class="eyebrow">WHAT RUNS INSIDE A REQUEST</span><h2 id="architecture-title">From tokens to the next token</h2></div><form method="dialog"><button class="icon-button" aria-label="Close">×</button></form></div>
+  <p class="architecture-intro">Our engine runs Llama 3.2 1B Instruct, a decoder-only Transformer. Prefill and decode run the same model with different inputs.</p>
+  <ol class="model-flow" aria-label="Forward pass, in order">
+    <li><strong>Token IDs</strong><span>Look up embeddings</span></li>
+    <li class="model-layer"><strong>16 decoder layers</strong><span>Causal attention + KV cache, then feed-forward work</span></li>
+    <li><strong>Logits</strong><span>Score each possible next token</span></li>
+    <li><strong>Next token</strong><span>Pick the highest score</span></li>
+  </ol>
+  <div class="model-phases">
+    <section><h3>Prefill</h3><p>Process the prompt tokens together, populate the KV cache at each layer, and pick the first output token.</p></section>
+    <section><h3>Decode</h3><p>Feed the previous output token back in, append its new K/V, attend over that request’s cached history, and pick the next token. Repeat until EOS or the length limit.</p></section>
+  </div>
+  <p class="architecture-intro"><strong>Where our project fits:</strong> Tu’s work checks the cache writes and attention inside the layers. The scheduler sits outside the model and decides which requests share each decode step.</p>
+  <details class="architecture-reference"><summary>Compare with the original Transformer</summary>
+    <p>The original model has an encoder (left) and a decoder with cross-attention (right). Llama has neither a separate encoder nor encoder–decoder cross-attention.</p>
+    <figure><img src="assets/original-transformer.png" loading="lazy" alt="Original Transformer diagram: an encoder on the left sends representations to the decoder's cross-attention on the right."><figcaption>Figure 1 from Vaswani et al., <a href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noopener noreferrer">Attention Is All You Need</a> (2017). Image supplied for this demo.</figcaption></figure>
+  </details>
+</dialog>
 <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
