@@ -44,6 +44,7 @@ def build(generation_ref='origin/feature/inference-baseline'):
             'model': 'Llama 3.2 1B Instruct',
             'precision': 'BF16',
             'summary': summary,
+            'prefill_timing': {'clock': 'host_wall', 'warmup_controlled': False, 'startup_overhead_separated': False},
             'requests': requests,
             'reference': {
                 'status': full['status'],
@@ -57,6 +58,7 @@ def build(generation_ref='origin/feature/inference-baseline'):
                 'Recorded execution replay, not a live connection to Vista.',
                 'Request phases are reconstructed from queue, prefill and completion timings. Decode includes waiting between decode steps.',
                 'Per-token timestamps were not recorded. Text is revealed at completion, not streamed at invented token times.',
+                'Prefill durations are host wall-clock calls, not isolated GPU compute. Initial CUDA setup, cuBLAS handle creation and model loading precede the run. Later first-use overhead is possible but unverified and was not separated.',
                 'One two-request smoke run. No controlled warmup or repeated throughput measurement; p95 is the slower request.',
                 'The tested build used three directly transferred RoPE-correction files; the original Git HEAD alone did not identify it.',
             ],

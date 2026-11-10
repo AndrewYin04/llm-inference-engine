@@ -33,7 +33,7 @@
   }
   // Coarse recorded phases only: never synthesize token emission times.
   function renderReplay() {
-    const phaseLabel = phase => phase === 'active' ? 'decode' : phase;
+    const phaseLabel = phase => phase === 'active' ? 'decode' : phase === 'prefill' ? 'prefill call' : phase;
     const g = data.generation, duration = g.summary.elapsed_ms, stats = C.replayStats(g.requests,time);
     $('throughput').textContent = fmt(g.summary.tokens_per_second,1);
     $('elapsed').textContent = fmt(duration,1);
@@ -46,13 +46,17 @@
     const timeline = [], scale = el('div','timeline-scale');
     [0,.25,.5,.75,1].forEach(f => scale.append(el('span','',fmt(duration*f,0)+(f===1?' ms':'')))); timeline.push(scale);
     const responses = [], slots = [], waiting = [];
+    const unwarmed = g.prefill_timing && g.prefill_timing.warmup_controlled === false;
+    $('prefill-timing-note').replaceChildren(el('strong','',unwarmed ? 'Unwarmed run · prefill calls are not a steady-state comparison. ' : 'Prefill bars measure whole calls, not isolated GPU compute. '),el('span','',unwarmed ? 'The first call may include first-use overhead, but its cause and size were not isolated. CUDA setup and model loading were measured before this execution window. No overhead has been subtracted.' : 'Request timings include CPU and GPU work; use a warmed-up rerun to compare compute performance.'));
+
     g.requests.forEach((r,index) => {
       const phase = C.phaseAt(r,time), done = phase === 'completed';
       const row = el('div','timeline-row'), track = el('div','timeline-track');
       row.append(el('span','timeline-label','REQ '+String(r.id).padStart(2,'0')),track);
       [[0,r.queue_ms,'queued'],[r.queue_ms,r.ttft_ms,'prefill'],[r.ttft_ms,r.total_ms,'active']].forEach(([start,end,p]) => {
-        const part = el('div','timeline-segment '+p, (end-start)/duration > .08 ? phaseLabel(p) : '');
-        part.style.left = start/duration*100+'%'; part.style.width = (end-start)/duration*100+'%'; part.title = phaseLabel(p)+': '+fmt(start)+'–'+fmt(end)+' ms'; track.append(part);
+        const firstCall = unwarmed && index === 0 && p === 'prefill';
+        const part = el('div','timeline-segment '+p+(firstCall?' first-call':''), (end-start)/duration > .08 ? (firstCall?'prefill call · unwarmed':phaseLabel(p)) : '');
+        part.style.left = start/duration*100+'%'; part.style.width = (end-start)/duration*100+'%'; part.title = phaseLabel(p)+': '+fmt(start)+'–'+fmt(end)+' ms ('+fmt(end-start)+' ms)'+(firstCall?' · first call; first-use overhead possible but unverified':''); track.append(part);
       });
       if(done) { const mark = el('div','timeline-end'); mark.style.left = Math.min(99.7,r.total_ms/duration*100)+'%'; track.append(mark); }
       if(time < duration) { const future = el('div','timeline-future'); future.style.width = (1-time/duration)*100+'%'; track.append(future); }
@@ -63,7 +67,7 @@
       if(done) badges.append(el('span','',r.finish_reason==='eos'?'EOS · '+r.output_tokens.length+' tokens':'Length limit · '+r.output_tokens.length+' tokens'));
       const body = el('div','response-body');
       body.append(el('div','prompt-label','PROMPT'),el('p','prompt-text',r.prompt),el('div','prompt-label','ENGINE OUTPUT'),el('p','response-text'+(done?'':' pending'),done?r.text:phase==='queued'?'Waiting for admission…':phase==='prefill'?'Processing the prompt…':'Decode phase in progress. Recorded text appears at completion.'));
-      const foot = el('div','response-foot'); foot.append(el('span','','TTFT '+fmt(r.ttft_ms)+' ms'),el('span','','Completed at '+fmt(r.total_ms)+' ms'),el('span','','Limit '+r.max_new_tokens+' tokens'));
+      const foot = el('div','response-foot'); foot.append(el('span','','Prefill call '+fmt(r.prefill_ms)+' ms'),el('span','','TTFT '+fmt(r.ttft_ms)+' ms'),el('span','','Completed at '+fmt(r.total_ms)+' ms'),el('span','','Limit '+r.max_new_tokens+' tokens'));
       body.append(foot); card.append(top,body); responses.push(card);
       const slot = el('div','slot'); slot.dataset.state = phase;
       const slotTop = el('div','slot-top'); slotTop.append(el('span','slot-name','LANE '+String(index+1).padStart(2,'0')),el('span','slot-state',done?'Released':phase==='queued'?'Available':'Request '+r.id+' · '+phaseLabel(phase)));
