@@ -1,0 +1,14 @@
+{
+  "batch_size": 2,
+  "device": "NVIDIA GH200 120GB",
+  "elapsed_ms": 520.641497,
+  "load_ms": 1504.297449,
+  "model_dir": "/scratch/11816/srhasan11/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 72,
+  "p95_total_ms": 520.604857,
+  "prefill": "serial",
+  "requests": 2,
+  "scheduler": "fixed_batch",
+  "status": "completed",
+  "tokens_per_second": 138.29093611414535
+}
