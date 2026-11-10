@@ -25,7 +25,7 @@ Keyboard shortcuts: **1–4** switch views, **Space** plays/pauses, and **Right 
 
 | View | Source | Meaning |
 | --- | --- | --- |
-| Execution replay | Rayaan's `vista-model-20261110` JSON files, from `feature/basic-gpu-inference` | Real text, token IDs, request timings, and run throughput. The timeline and logical lanes are reconstructed from those coarse timings. |
+| Execution replay | Rayaan's `vista-model-20261110` JSON files, originally from `feature/basic-gpu-inference` and preserved on `feature/inference-baseline` | Real text, token IDs, request timings, and run throughput. The timeline and logical lanes are reconstructed from those coarse timings. |
 | Attention lab | `docs/checkpoint-evidence/attention-20261110-142939/` | Actual component correctness, CUDA-event means, and memcheck evidence from Tu's fixed-cache branch. |
 | Batching sandbox | A deterministic browser simulator | An admission-policy illustration, with one token per active request per iteration. All requests arrive together; prefill and hardware costs are omitted. |
 
@@ -35,11 +35,11 @@ The generation log has no per-token timestamps. Answers therefore appear only at
 
 ## Data and updates
 
-The committed `dist/data.js` and `dist/replay-bundle.json` make presentation independent of Git remote access. Each bundle records its evidence commits and source links. To rebuild from Rayaan's branch:
+The committed `dist/data.js` and `dist/replay-bundle.json` make presentation independent of Git remote access. Each bundle records where the evidence is stored, while its tested-source fields retain the original run's source identity. To rebuild from the evidence preserved on the baseline branch:
 
 ```sh
 git fetch origin
-python3 demo/build_data.py --generation-ref origin/feature/basic-gpu-inference
+python3 demo/build_data.py --generation-ref origin/feature/inference-baseline
 ```
 
 For exact reproduction of the current generation snapshot, use its full `generation.evidence_commit` from the bundle instead of the moving branch reference. The attention builder reads the existing local evidence directory and verifies a clean memcheck summary. It does not rerun inference or GPU tests.
