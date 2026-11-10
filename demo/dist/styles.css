@@ -11,3 +11,5 @@ footer{max-width:1360px;margin:20px auto 0;border-top:1px solid var(--line);padd
 
 /* Hatching identifies an uncontrolled first call; it does not partition overhead. */
 .timeline-segment.prefill.first-call{background:repeating-linear-gradient(135deg,#eda36d 0px,#eda36d 7px,#d39464 7px,#d39464 10px)}.timing-note{margin-top:18px;font-size:11px}.timing-note strong{color:var(--orange)}
+
+.timeline-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 20px;color:var(--muted);font-size:10px}.timeline-controls label{display:flex;align-items:center;gap:10px}.timeline-controls .mono{font-size:9px;color:var(--muted)}

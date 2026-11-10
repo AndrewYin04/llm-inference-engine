@@ -39,6 +39,7 @@
         <div class="player"><button id="play-replay" class="button primary" type="button">▶ Replay run</button><button id="reset-replay" class="button secondary" type="button" aria-label="Return replay to start">↺</button><button id="next-event" class="quiet-button" type="button">Next event →</button><label class="speed-label">Speed<select id="replay-speed"><option value="0.05">0.05× · presentation</option><option value="0.25">0.25×</option><option value="1">1× · recorded pace</option></select></label></div>
         <div class="time-readout"><span class="mono" id="replay-time">—</span><span id="replay-state" aria-live="polite">Replay ready</span></div>
         <label class="visually-hidden" for="replay-scrubber">Recorded time in milliseconds</label><input id="replay-scrubber" type="range" min="0" max="521" step="0.01" value="521">
+        <div class="timeline-controls"><label>Timeline scale <select id="timeline-zoom"><option value="full">Full run</option><option value="handoff">Zoom: Request 2 prefill</option></select></label><span id="timeline-window" class="mono"></span></div>
         <div class="timeline" id="request-timeline"></div>
         <div class="legend"><span><i class="legend-mark queued"></i>Queued</span><span><i class="legend-mark prefill"></i>Measured prefill call</span><span><i class="legend-mark active"></i>Decode</span><span><i class="legend-mark completed"></i>Completed</span></div>
         <div id="prefill-timing-note" class="notice timing-note"></div>
