@@ -18,21 +18,19 @@ For a fresh clone that has only the remote branch, use `git switch --track origi
 
 | Component | Present in source | Validation or remaining work |
 | --- | --- | --- |
-| Model loader | Configuration, tensor shape/type/offset checks; owned GPU buffers | BF16 checkpoint loaded on Vista; broader loader/executor contracts remain |
-| Transformer executor | Shared prefill/decode, greedy selection, up to 16 active request slots | CUDA build and two-request generation passed; full-model logits comparison remains |
-| KV cache and attention | Fixed storage of 1 GiB across 16 request slots, batched K/V writes, causal grouped-query attention | Existing model-free fixtures passed; broader cache coverage, sanitizers, scaling, and optimization remain |
-| Fixed-batch scheduler | EOS/length stopping, early completion reporting, cleanup | CPU contracts and two-request GPU smoke test passed; controlled benchmarks remain |
+| Model loader | BF16 checkpoint loading, configuration and tensor checks, corrected RoPE factor 8 | Checkpoint loaded successfully in the earlier Vista run |
+| Transformer executor | Shared prefill/decode, greedy selection, up to 16 active request slots | Earlier engine passed model comparisons and contracts; rerun the combined source |
+| KV cache and attention | Fixed storage of 1 GiB across 16 request slots, batched K/V writes, causal grouped-query attention | Validate the fixed-slot cache with the carried-over correction, then profile |
+| Fixed-batch scheduler | Queued input, EOS/length stopping, early completion reporting, cleanup | CPU contract tests exist; measure the current runtime on Vista |
 | Continuous scheduler | Not implemented | Refill slots as requests finish, retaining the same executor |
-| Text tools and references | Tokenizer encode/decode and full-model comparison | Tokenizer and kernel references exercised on Vista; full-model reference comparison remains |
-| Performance evaluation | Offline fixed-batch result and summary files | Controlled workload matrix, profiling, and fixed/continuous comparisons |
+| Text tools and references | Tokenizer encode/decode and full-model comparison | Earlier model comparison passed; repeat it with the combined engine |
+| Performance evaluation | Result files, aggregate timings, and a repeated fixed-batch harness | Profiling, benchmark runs, and fixed/continuous comparisons remain |
 
-The Vista records below describe the earlier paged-cache implementation. This branch keeps the simplified fixed-slot cache and input thread. A full GPU run of the combined source remains to be recorded.
+Rayaan completed Vista validation on November 10, 2026. The [build records](docs/validation-results/vista-midterm/) and [model generation record](docs/validation-results/vista-model-20261110/README.md) show CUDA compilation, CPU tests, 21 corrected kernel comparisons, and successful two-request generation on an NVIDIA GH200. The initial RoPE factor 32 was corrected to the pinned checkpoint's factor 8 in `c411fce`.
 
-Aaron's November 9 commits added the baseline and contracts (`8ce291e`), simplified dependencies and removed the upstream checkout (`775deed`), then targeted Vista (`5fc56fe`). Their commit/disclosure notes explicitly leave CUDA compilation, numerical model checks, sanitizers, and profiling pending. No GPU performance improvement is claimed here.
+The [full validation record](docs/validation-results/vista-validation-20261110/README.md) contains six passing model comparisons across two prompts and three steps each. All greedy choices match and logits meet `rtol=0.02, atol=0.25`. [Executor checks](docs/validation-results/vista-contracts-20261110/) passed, including the 16-request capacity and 2,048-token sequence boundary. GPU memory, race, and synchronization checks reported no errors in the exercised cases. Both CPU ThreadSanitizer suites passed.
 
-Subsequent November 10 Vista runs established a successful CUDA build with GCC 13.2/CUDA 12.5, all three registered CTest suites passing, and 21 model-free kernel reference comparisons passing. The initial RoPE tests used factor 32; the downloaded pinned checkpoint specifies factor 8. After correcting the loader, CUDA kernel, and Python reference together, the user reported a passing corrected kernel check and successful two-request generation on an NVIDIA GH200. The recorded run generated 72 tokens in 520.64 ms (138.29 output tokens/s), with model loading measured separately at 1,504.30 ms. This is a single smoke-test observation, without a controlled warm-up or repeated measurements; it is not evidence of a scheduler speedup or representative benchmark throughput.
-
-See the [committed build/test evidence](docs/validation-results/vista-midterm/) and [model smoke-test record](docs/validation-results/vista-model-20261110/README.md). The model record includes the original prompts, tokenized requests, generated tokens, decoded answers, summary, and corrected kernel report copied from Vista. The three corrected source-file hashes in that report match the committed fix. Full-model numerical comparison, model-backed executor contracts, sanitizers, and profiling remain pending. The installed PyTorch used for kernel references is CPU-only; `python/reference.py` requires CUDA-enabled PyTorch. See [validation instructions](docs/validation.md).
+These records identify the earlier paged-cache engine with the RoPE correction. This branch carries over that correction and the original evidence while keeping the simplified fixed-slot cache and input thread. A full GPU rerun of this combined source remains pending. The recorded generation timing is a single smoke test, not a repeated benchmark or scheduler speedup. See [validation instructions](docs/validation.md) and the [profiling guide](docs/profiling.md) for the next runs.
 
 ## Team ownership
 
