@@ -14,10 +14,10 @@ Then open **http://localhost:8765**. Use your laptop for the presentation; this 
 
 ## A three-minute walkthrough
 
-1. **Execution replay:** Start with the completed answers visible. Explain that the BF16 Llama 3.2 1B engine ran two prompts on Vista's GH200. Open **How inference works** if the audience needs a quick architecture refresher. Click **Replay run** at the default 0.05× speed. Watch serial prefill, shared decode activity, the shorter request finishing, and the longer request continuing. Use **Next event** or the time scrubber to explain individual boundaries.
-2. **Attention lab:** Show all six passing cases, complete cache-isolation checks, and clean memcheck. Select `ragged-16` to show the 16 noncontiguous cache slots, then inspect the four single-request context lengths. This is Tu's validated component baseline and the starting point for attention optimization.
-3. **Batching sandbox:** Start the mixed-length illustration. Point out the idle fixed-group slots while work waits; continuous replacement admits the next request at the following iteration boundary. Switch to uniform output lengths to show a workload where the toy model has no benefit. This explains the mechanism the team plans to implement and measure.
-4. **Evidence:** Show the source commits, separate cache layouts, and boundaries around the claims.
+1. **Execution replay:** The page opens at 316.8 ms. Requests 1 and 3 have completed, leaving slots 1 and 3 free while requests 5–8 wait. Point out the hatched intervals and the 2 / 4 occupancy. **Replay run** starts from the beginning. **Show idle slots** returns to this snapshot.
+2. **Batching sandbox:** Click **Compare scheduling policies**. The comparison opens just after the short requests finish, using the recorded output lengths as token budgets. The continuous scheduler admits Requests 5 and 6 while the fixed scheduler leaves the slots free. Iterations illustrate admission policy and omit prefill and hardware costs.
+3. **Generated responses:** Expand an answer below the replay. The answers are from a separate four-slot run with eight varied prompts.
+4. **Attention lab:** Show the six passing cases, cache-isolation checks, and clean memcheck. Select `ragged-4` to see requests occupying noncontiguous cache slots.
 
 Keyboard shortcuts: **1–4** switch views, **Space** plays/pauses, and **Right arrow** advances. Shortcuts yield to focused controls. The expand button requests full screen when available.
 
@@ -25,26 +25,23 @@ Keyboard shortcuts: **1–4** switch views, **Space** plays/pauses, and **Right 
 
 | View | Source | Meaning |
 | --- | --- | --- |
-| Execution replay | Rayaan's `vista-model-20261110` JSON files, originally from `feature/basic-gpu-inference` and preserved on `feature/inference-baseline` | Real text, token IDs, request timings, and run throughput. The timeline and logical lanes are reconstructed from those coarse timings. |
-| Attention lab | `docs/checkpoint-evidence/attention-20261110-142939/` | Actual component correctness, CUDA-event means, and memcheck evidence from Tu's fixed-cache branch. |
-| Batching sandbox | A deterministic browser simulator | An admission-policy illustration, with one token per active request per iteration. All requests arrive together; prefill and hardware costs are omitted. |
+| Execution replay | Rayaan’s `vista-fixed-batch-demo-20261110` timing CSV and printed summary | Eight requests, four slots, 544 output tokens in 1,050.31 ms. The terminal table provides request timings rounded to 0.01 ms. |
+| Generated responses | Rayaan’s `vista-midpoint-text-demo-20261110` transcript | Eight different prompts and 466 output tokens. The transcript supplies text and finish reasons. |
+| Attention lab | `docs/checkpoint-evidence/attention-20261110-142939/` | Tu’s component checks, CUDA-event means, and memcheck evidence from the fixed-cache branch. |
+| Batching sandbox | Deterministic browser simulator | One token per occupied slot per iteration. All requests arrive together. The simulator omits prefill and hardware costs. |
 
-The generation run uses a **paged cache**; the component study uses a **fixed 1 GiB cache**. They are separate experiments. The dashboard neither combines their timing into an end-to-end estimate nor claims a measured optimization or continuous-batching speedup.
-
-The generation log has no per-token timestamps. Answers therefore appear only at measured completion; the UI does not manufacture token streaming. “Decode” includes waiting between decode steps and is not a GPU utilization measurement. The reported 138.3 output tokens/s is one two-request smoke run, without controlled warmup or repeated throughput measurements. Model loading is measured separately from the processing interval. Token totals include the engine's recorded EOS token.
+Requests 1 and 3 both finish by 82.79 ms. The first fixed group finishes at 550.77 ms and the next starts at 550.78 ms. The two freed slots are visible for about 468 ms while the next group waits. The dashboard shows logical request occupancy reconstructed from rounded timings. GPU utilization and the performance benefit of continuous batching require separate measurements.
 
 ## Data and updates
 
-The committed `dist/data.js` and `dist/replay-bundle.json` make presentation independent of Git remote access. Each bundle records where the evidence is stored, while its tested-source fields retain the original run's source identity. To rebuild from the evidence preserved on the baseline branch:
+The committed `dist/data.js` and `dist/replay-bundle.json` include all data for offline use. The builder pins Rayaan’s evidence commit `a969277` by default and reads the scheduling timings and text transcript independently.
 
 ```sh
 git fetch origin
-python3 demo/build_data.py --generation-ref origin/feature/inference-baseline
+python3 demo/build_data.py
 ```
 
-For exact reproduction of the current generation snapshot, use its full `generation.evidence_commit` from the bundle instead of the moving branch reference. The attention builder reads the existing local evidence directory and verifies a clean memcheck summary. It does not rerun inference or GPU tests.
-
-**Download replay data** exports the current bundle. **Open replay bundle** reads a compatible JSON bundle locally with size, schema, timing, token, and slot checks. Imported strings are inserted as text, and source links are restricted to HTTPS GitHub URLs. Imported evidence is user-supplied, not independently reverified by the browser. This first presentation layout is tailored to the committed two-request run and fixed-cache component suite; another experiment may need corresponding labels/layout changes.
+**Download replay data** exports the current bundle. **Open replay bundle** also accepts the earlier two-request bundle, including its answer text and token IDs.
 
 To add a genuinely live backend later, record explicit request admission, prefill completion, token emission, and release events in the engine, then serve those events through a local adapter. Keep actual event timestamps and the existing recorded fallback. No production engine changes are required for this first demo.
 
@@ -66,12 +63,8 @@ Chrome verification covered opening the page directly from disk, timed playback,
 
 ## Interpreting the first prefill
 
-The replay preserves the first prefill call at 269.82 ms and the second at 2.49 ms. These are host wall-clock timings around the entire `executor.prefill` call, including prompt processing and first-token selection. They are not CUDA-event measurements of GPU compute alone. CUDA setup, cuBLAS handle creation, and model loading happen before the request timers (the separate recorded load interval is about 1.50 seconds). Lazy kernel loading or other later first-use costs could affect the first forward pass, but this run does not establish their contribution.
+The first recorded prefill call in the scheduling run spans 47.63 ms and the second spans 2.49 ms. These are host wall-clock intervals reconstructed from the rounded prefill start and first-token times. The first call is marked “unwarmed” because the run did not control warmup. A future steady-state comparison needs in-process warmup, repeated measurements, and a profiler trace to attribute first-use costs.
 
-The first prefill bar is hatched and marked “unwarmed,” and a visible note explains the uncertainty. The shading does not estimate an overhead interval. No time is subtracted, relabeled as proven initialization, or replaced with a fabricated steady-state value. NVIDIA's [lazy-loading documentation](https://docs.nvidia.com/cuda/archive/12.1.1/cuda-c-programming-guide/lazy-loading.html) explains why warmup matters; it does not diagnose this run.
-
-For a valid follow-up: warm up the same model and relevant execution shapes in the same process, release warmup request slots, synchronize, and repeat measured requests in both orders. Record host wall time and GPU execution separately, with multiple repetitions. Simply rerunning the executable starts another process and does not establish an in-process warmed baseline. A profiler trace is needed to assign a particular delay to module loading, library work, host work, or GPU kernels. Keep the current recorded replay separate from any future warmed measurement.
-
-Use **Timeline scale → Zoom: Request 2 prefill** to inspect the second request’s short prefill. The axis shows a cropped window from five milliseconds before admission to five milliseconds after first-token completion. Both lanes use the same linear scale, bars are clipped at the viewport edges, and hover text retains full interval boundaries. The playback clock and scrubber continue to cover the whole run; **Full run** restores the overview.
+Use **Timeline scale → Zoom: Request 2 prefill** to inspect the second request’s short prefill. The axis shows a cropped window from five milliseconds before admission to five milliseconds after first-token completion. All request lanes use the same linear scale, bars are clipped at the viewport edges, and hover text retains full interval boundaries. The playback clock and scrubber continue to cover the whole run; **Full run** restores the overview.
 
 The architecture panel shows the engine’s decoder-only forward pass, then explains how prefill and decode use the KV cache. The supplied image of Figure 1 from [Attention Is All You Need](https://arxiv.org/abs/1706.03762) is available under **Compare with the original Transformer** for context.

@@ -1,7 +1,32 @@
 (function () {
   'use strict';
   const C = window.ObservatoryCore, $ = id => document.getElementById(id);
-  let data = C.validateBundle(window.OBSERVATORY_DATA), view = 'replay', time = data.generation.summary.elapsed_ms;
+  let data = C.validateBundle(window.OBSERVATORY_DATA), view = 'replay';
+  let capacity, groups, highlight, time;
+
+  function prepareReplay() {
+    const generation = data.generation;
+    capacity = C.batchCapacity(generation);
+    groups = C.fixedGroups(generation.requests, capacity);
+    highlight = C.idleWindow(groups, capacity);
+    time = highlight?.snapshot ?? generation.summary.elapsed_ms;
+    $('idle-event').hidden = !highlight;
+    $('idle-legend').hidden = groups.length < 2;
+    $('idle-insight').hidden = !highlight;
+    $('idle-insight').textContent = highlight
+      ? highlight.minimumFree + ' of ' + capacity + ' slots free for ≈' +
+        fmt(highlight.end - highlight.start, 0) + ' ms while the next group waits.'
+      : '';
+    const lengths = generation.requests.map(C.outputCount);
+    const canSimulate = capacity <= 16 && lengths.every(count => count > 0 && count <= 2048);
+    $('recorded-workload').hidden = !canSimulate;
+    workloads.recorded = canSimulate ? lengths : workloads.mixed;
+    renderTextSample();
+  }
+
+  function atReplayStartPoint() {
+    return time === 0 || time >= data.generation.summary.elapsed_ms || time === highlight?.snapshot;
+  }
   let playing = false, lastFrame = null, replayFrame = null, selectedCase = data.attention.report.cases.length - 1;
   let simStep = 3, simTimer = null, toastTimer;
   const workloads = { mixed: [2,9,4,3,7,2,5,3,8,2,6,4], uniform: Array(12).fill(4), tail: [2,12,2,2,2,2,2,2,2,2,2,2] };
@@ -19,10 +44,10 @@
     if(name !== 'scheduler') stopSim();
     if(name === 'attention') drawChart();
   }
-  function pauseReplay() { cancelAnimationFrame(replayFrame); replayFrame = null; playing = false; lastFrame = null; $('play-replay').textContent = time >= data.generation.summary.elapsed_ms ? '▶ Replay run' : '▶ Continue replay'; }
+  function pauseReplay() { cancelAnimationFrame(replayFrame); replayFrame = null; playing = false; lastFrame = null; $('play-replay').textContent = atReplayStartPoint() ? '▶ Replay run' : '▶ Continue replay'; }
   function toggleReplay() {
     if (playing) { pauseReplay(); return; }
-    if(time >= data.generation.summary.elapsed_ms) time = 0;
+    if(atReplayStartPoint()) time = 0;
     playing = true; lastFrame = null; $('play-replay').textContent = 'Ⅱ Pause replay'; replayFrame = requestAnimationFrame(frame);
   }
   function frame(stamp) {
@@ -37,11 +62,16 @@
     const g = data.generation, duration = g.summary.elapsed_ms, stats = C.replayStats(g.requests,time);
     $('throughput').textContent = fmt(g.summary.tokens_per_second,1);
     $('elapsed').textContent = fmt(duration,1);
-    $('total-tokens').textContent = g.requests.reduce((n,r) => n+r.output_tokens.length,0);
+    $('total-tokens').textContent = g.requests.reduce((n, request) => n + C.outputCount(request), 0);
+    $('request-count').textContent = g.requests.length + ' requests · greedy selection';
+    $('run-config').textContent = g.model + ' · fixed batch of ' + capacity;
+    $('run-capacity').textContent = capacity + ' slots';
+    $('timeline-title').textContent = g.requests.length + ' requests, ' + capacity + ' slots';
     $('replay-scrubber').max = duration; $('replay-scrubber').value = time;
     $('replay-time').textContent = fmt(time,1) + ' / ' + fmt(duration,1) + ' ms';
     $('replay-state').textContent = stats.completed === g.requests.length ? 'Run complete · recorded output' : stats.completed + ' of ' + g.requests.length + ' complete';
-    $('occupancy-count').textContent = stats.active + ' / ' + g.requests.length;
+    const currentGroup = groups.findLast(group => group.start <= time) || groups[0];
+    $('occupancy-count').textContent = stats.active + ' / ' + capacity;
     $('queue-count').textContent = stats.queued;
     const focus = g.requests[1] || g.requests[0], zoomed = $('timeline-zoom').value === 'handoff';
     const windowStart = zoomed ? Math.max(0,focus.queue_ms-5) : 0;
@@ -50,25 +80,36 @@
     $('timeline-window').textContent = zoomed ? fmt(windowStart)+'–'+fmt(windowEnd)+' ms · cropped view' : 'Whole recorded execution';
     const timeline = [], scale = el('div','timeline-scale');
     [0,.25,.5,.75,1].forEach(f => scale.append(el('span','',fmt(windowStart+span*f,zoomed?2:0)+(f===1?' ms':'')))); timeline.push(scale);
-    const responses = [], slots = [], waiting = [];
+    const responses = [], waiting = [];
     const unwarmed = g.prefill_timing && g.prefill_timing.warmup_controlled === false;
     $('prefill-timing-note').replaceChildren(el('strong','',unwarmed ? 'Unwarmed run · prefill calls are not a steady-state comparison. ' : 'Prefill bars measure whole calls, not isolated GPU compute. '),el('span','',unwarmed ? 'The first call may include first-use overhead, but its cause and size were not isolated. CUDA setup and model loading were measured before this execution window. No overhead has been subtracted.' : 'Request timings include CPU and GPU work; use a warmed-up rerun to compare compute performance.'));
 
     g.requests.forEach((r,index) => {
       const phase = C.phaseAt(r,time), done = phase === 'completed';
+      const groupIndex = Math.floor(index / capacity);
+      const group = groups[groupIndex];
+      if (index % capacity === 0 && groups.length > 1) {
+        timeline.push(el('p', 'timeline-group', 'GROUP ' + (groupIndex + 1)));
+      }
       const row = el('div','timeline-row'), track = el('div','timeline-track');
       row.append(el('span','timeline-label','REQ '+String(r.id).padStart(2,'0')),track);
-      [[0,r.queue_ms,'queued'],[r.queue_ms,r.ttft_ms,'prefill'],[r.ttft_ms,r.total_ms,'active']].forEach(([start,end,p]) => {
+      const segments = [[0,r.queue_ms,'queued'], [r.queue_ms,r.ttft_ms,'prefill'], [r.ttft_ms,r.total_ms,'active']];
+      if (groupIndex < groups.length - 1) segments.push([r.total_ms, group.end, 'held']);
+      segments.forEach(([start,end,p]) => {
         const firstCall = unwarmed && index === 0 && p === 'prefill';
         const visibleStart = Math.max(start,windowStart), visibleEnd = Math.min(end,windowEnd);
         if(visibleEnd <= visibleStart) return;
-        const label = zoomed && p === 'prefill' ? 'prefill · '+fmt(r.prefill_ms)+' ms' : firstCall?'prefill call · unwarmed':phaseLabel(p);
+        const label = zoomed && p === 'prefill' ? 'prefill · '+fmt(r.prefill_ms)+' ms' : firstCall?'prefill call · unwarmed':p === 'held' ? 'slot free' : phaseLabel(p);
         const part = el('div','timeline-segment '+p+(firstCall?' first-call':''), (visibleEnd-visibleStart)/span > .08 ? label : '');
         part.style.left = percent(visibleStart)+'%'; part.style.width = (visibleEnd-visibleStart)/span*100+'%'; part.title = phaseLabel(p)+': '+fmt(start)+'–'+fmt(end)+' ms ('+fmt(end-start)+' ms)'+(firstCall?' · first call; first-use overhead possible but unverified':''); track.append(part);
       });
       if(done && r.total_ms >= windowStart && r.total_ms <= windowEnd) { const mark = el('div','timeline-end'); mark.style.left = Math.min(99.7,percent(r.total_ms))+'%'; track.append(mark); }
       if(time < windowEnd) { const future = el('div','timeline-future'); future.style.width = Math.min(100,Math.max(0,100-percent(time)))+'%'; track.append(future); }
       timeline.push(row);
+      if (phase === 'queued') {
+        waiting.push(el('div', 'waiting-item', 'Request ' + r.id + ' · group ' + (groupIndex + 1)));
+      }
+      if (r.output_tokens === undefined) return;
       const card = el('article','response'), top = el('div','response-top'), badges = el('div','response-badges');
       top.append(el('span','request-label','REQUEST '+String(r.id).padStart(2,'0')),badges);
       badges.append(el('span','phase-tag '+phase,phaseLabel(phase)));
@@ -77,14 +118,49 @@
       body.append(el('div','prompt-label','PROMPT'),el('p','prompt-text',r.prompt),el('div','prompt-label','ENGINE OUTPUT'),el('p','response-text'+(done?'':' pending'),done?r.text:phase==='queued'?'Waiting for admission…':phase==='prefill'?'Processing the prompt…':'Decode phase in progress. Recorded text appears at completion.'));
       const foot = el('div','response-foot'); foot.append(el('span','','Prefill call '+fmt(r.prefill_ms)+' ms'),el('span','','TTFT '+fmt(r.ttft_ms)+' ms'),el('span','','Completed at '+fmt(r.total_ms)+' ms'),el('span','','Limit '+r.max_new_tokens+' tokens'));
       body.append(foot); card.append(top,body); responses.push(card);
-      const slot = el('div','slot'); slot.dataset.state = phase;
-      const slotTop = el('div','slot-top'); slotTop.append(el('span','slot-name','LANE '+String(index+1).padStart(2,'0')),el('span','slot-state',done?'Released':phase==='queued'?'Available':'Request '+r.id+' · '+phaseLabel(phase)));
-      const bar = el('div','slot-track'), fill = el('span');
-      fill.style.width = (phase==='queued'||done?0:Math.min(100,(time-r.queue_ms)/(r.total_ms-r.queue_ms)*100))+'%'; bar.append(fill); slot.append(slotTop,bar); slots.push(slot);
-      if(phase==='queued') waiting.push(el('div','waiting-item','Request '+r.id+' · '+r.max_new_tokens+' token limit'));
     });
-    replace('request-timeline',...timeline); replace('responses',...responses); replace('batch-slots',...slots);
-    replace('waiting-requests',...(waiting.length?waiting:[el('p','empty-state','No requests waiting.')]));
+    const slots = Array.from({length: capacity}, (_, index) => {
+      const request = currentGroup.members[index];
+      const phase = request ? C.phaseAt(request, time) : 'empty';
+      const held = phase === 'completed' && time < currentGroup.end && currentGroup !== groups.at(-1);
+      const slot = el('div', 'slot');
+      slot.dataset.state = held ? 'held' : phase;
+      let label = 'Available';
+      if (held) label = 'Free · next group waits';
+      else if (phase === 'completed') label = 'Released';
+      else if (phase === 'active' || phase === 'prefill') label = 'Request ' + request.id + ' · ' + phaseLabel(phase);
+      const top = el('div', 'slot-top');
+      top.append(el('span', 'slot-name', 'SLOT ' + (index + 1)), el('span', 'slot-state', label));
+      slot.append(top);
+      return slot;
+    });
+    replace('request-timeline', ...timeline);
+    if (!data.text_sample) {
+      $('responses-title').closest('section').hidden = !responses.length;
+      $('responses-title').textContent = 'Generated responses';
+      $('response-context').textContent = 'Text appears at recorded completion';
+      replace('responses', ...responses);
+    }
+    replace('batch-slots', ...slots);
+    replace('waiting-requests', ...(waiting.length ? waiting : [el('p', 'empty-state', 'No requests waiting.')]));
+  }
+
+  function renderTextSample() {
+    const sample = data.text_sample;
+    if (!sample) return;
+    $('responses-title').closest('section').hidden = false;
+    $('responses-title').textContent = 'Responses from a separate ' + sample.requests.length + '-prompt run';
+    $('response-context').textContent = 'Recorded transcript';
+    const grid = el('div', 'transcript-grid');
+    for (const request of sample.requests) {
+      const item = el('details', 'transcript-item');
+      const heading = el('summary');
+      heading.append(el('strong', '', request.prompt), el('span', 'mono',
+        C.outputCount(request) + ' tokens · ' + (request.finish_reason === 'eos' ? 'EOS' : 'length limit')));
+      item.append(heading, el('p', 'response-text', request.text));
+      grid.append(item);
+    }
+    replace('responses', grid, sourceLink(sample.source_url));
   }
   function detailRow(label,value) { const row = el('div','detail-row'); row.append(el('span','',label),el('strong','',value)); return row; }
   function renderAttention() {
@@ -145,33 +221,51 @@
     if(simStep>=max)stopSim();
   }
   function stepSim(){simStep++;renderSim();}
-  function toggleSim(){if(simTimer){stopSim();return;}const budgets=workloads[$('sim-workload').value];if(simStep>=C.makespan(budgets,Number($('sim-capacity').value),false))simStep=0;$('sim-play').textContent='Ⅱ Pause illustration';renderSim();simTimer=setInterval(stepSim,650);}
+  function toggleSim(){if(simTimer){stopSim();return;}const budgets=workloads[$('sim-workload').value];if(simStep>=C.makespan(budgets,Number($('sim-capacity').value),false))simStep=0;$('sim-play').textContent='Ⅱ Pause illustration';renderSim();simTimer=setInterval(stepSim,$('sim-workload').value==='recorded'?90:650);}
   function sourceLink(url){const link=el('a','evidence-link','Inspect committed source ↗');try{const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.hostname!=='github.com')throw Error();link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';}catch{link.removeAttribute('href');link.textContent='Source URL unavailable';}return link;}
   function renderEvidence(){
     const g=data.generation,a=data.attention;
     function card(eyebrow,title,rows,checks,url){const n=el('article','panel evidence-card');n.append(el('span','eyebrow',eyebrow),el('h2','',title));rows.forEach(([label,value])=>n.append(detailRow(label,value)));const ul=el('ul','check-list');checks.forEach(t=>ul.append(el('li','',t)));n.append(ul,sourceLink(url));return n;}
-    replace('evidence-records',card('FULL-MODEL EXECUTION','Weights → words',[
+    replace('evidence-records',card('FULL-MODEL EXECUTION','Recorded fixed-batch schedule',[
       ['Run owner',g.operator],['Model',g.model+' · '+g.precision],['GPU',g.summary.device],['Cache layout',g.cache_layout],['Branch',g.branch],['Evidence commit',g.evidence_commit.slice(0,7)],['Tested source',g.tested_source]
-    ],[g.reference.greedy_matches+' / '+g.reference.comparisons+' greedy reference choices matched',g.requests.length+' recorded requests · '+g.summary.output_tokens+' generated tokens','Serial prefill · fixed-batch decode'],g.source_url),card('CUDA COMPONENT VALIDATION','Cache + attention',[
+    ],[...(g.reference ? [g.reference.greedy_matches+' / '+g.reference.comparisons+' greedy reference choices matched'] : []),g.requests.length+' recorded requests · '+g.summary.output_tokens+' generated tokens','Serial prefill · fixed-batch decode'],g.source_url),card('CUDA COMPONENT VALIDATION','Cache + attention',[
       ['Run owner',a.operator],['GPU',a.report.device],['Cache layout',a.cache_layout],['Branch',a.branch],['Tested commit',a.tested_commit.slice(0,7)],['Toolchain',a.toolchain]
     ],[a.report.cases.filter(c=>c.status==='passed').length+' / '+a.report.cases.length+' scalar-reference cases passed',a.memcheck,a.report.iterations+' timed repetitions · '+a.report.warmup_iterations+' warmups'],a.source_url));
   }
   function dialog(title,paragraphs){document.querySelector('.dialog-heading h2').textContent=title;replace('dialog-content',...paragraphs.map(t=>el('p','',t)));$('about-dialog').showModal();}
-  function loadBundle(bundle){C.validateBundle(bundle);pauseReplay();stopSim();data=bundle;time=data.generation.summary.elapsed_ms;selectedCase=data.attention.report.cases.length-1;renderReplay();renderAttention();renderEvidence();}
+  function loadBundle(bundle){C.validateBundle(bundle);pauseReplay();stopSim();data=bundle;prepareReplay();$('timeline-zoom').value='full';pauseReplay();selectedCase=data.attention.report.cases.length-1;renderReplay();renderAttention();renderEvidence();}
   document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.goto)));
   window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));
   $('play-replay').addEventListener('click',toggleReplay);
-  $('reset-replay').addEventListener('click',()=>{pauseReplay();time=0;renderReplay();});
+  $('reset-replay').addEventListener('click',()=>{time=0;pauseReplay();renderReplay();});
   $('replay-scrubber').addEventListener('input',()=>{pauseReplay();time=Number($('replay-scrubber').value);renderReplay();});
-  function nextEvent(){pauseReplay();const events=data.generation.requests.flatMap(r=>[r.queue_ms,r.ttft_ms,r.total_ms]).concat(data.generation.summary.elapsed_ms).sort((a,b)=>a-b);time=events.find(t=>t>time+.0001)??data.generation.summary.elapsed_ms;renderReplay();}
+  function nextEvent(){const events=data.generation.requests.flatMap(r=>[r.queue_ms,r.ttft_ms,r.total_ms]).concat(data.generation.summary.elapsed_ms).sort((a,b)=>a-b);time=events.find(t=>t>time+.0001)??data.generation.summary.elapsed_ms;pauseReplay();renderReplay();}
+  $('idle-event').addEventListener('click', () => {
+    time = highlight.snapshot;
+    pauseReplay();
+    $('timeline-zoom').value = 'full';
+    renderReplay();
+  });
   $('next-event').addEventListener('click',nextEvent);
   $('timeline-zoom').addEventListener('change',renderReplay);
+  $('compare-workload').addEventListener('click', () => {
+    stopSim();
+    if (highlight && !$('recorded-workload').hidden && [2, 4, 8].includes(capacity)) {
+      $('sim-workload').value = 'recorded';
+      $('sim-capacity').value = String(capacity);
+      const firstBatch = workloads.recorded.slice(0, capacity).sort((a, b) => a - b);
+      simStep = firstBatch[Math.ceil(capacity / 2) - 1] + 1;
+    }
+    showView('scheduler');
+    renderSim();
+    window.scrollTo(0, 0);
+  });
   $('sim-play').addEventListener('click',toggleSim);$('sim-step').addEventListener('click',stepSim);$('sim-reset').addEventListener('click',()=>{stopSim();simStep=0;renderSim();});
   ['sim-workload','sim-capacity'].forEach(id=>$(id).addEventListener('change',()=>{stopSim();simStep=0;renderSim();}));
   $('open-architecture').addEventListener('click',()=>{pauseReplay();$('architecture-dialog').showModal();});
   $('about-replay').addEventListener('click',()=>dialog('Reading this replay',data.generation.notes.concat(data.attention.notes)));
-  $('keyboard-help').addEventListener('click',()=>dialog('Presentation shortcuts',['1–4: switch views. Space: play or pause the current replay or sandbox. Right arrow: advance one event or iteration.','Use 0.05× for a ten-second walkthrough of the recorded half-second run. The sandbox uses its own illustrative iteration clock.','The expand button requests full screen when the browser supports it. All views also work offline from the downloaded repository.']));
+  $('keyboard-help').addEventListener('click',()=>dialog('Presentation shortcuts',['1–4: switch views. Space: play or pause the current replay or sandbox. Right arrow: advance one event or iteration.','Use 0.05× to slow down the recorded run. Show idle slots jumps to the gap before the second batch. The sandbox uses its own illustrative iteration clock.','The expand button requests full screen when the browser supports it. All views also work offline from the downloaded repository.']));
   $('close-dialog').addEventListener('click',()=>$('about-dialog').close());
   $('about-dialog').addEventListener('click',e=>{if(e.target===$('about-dialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
   $('present').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else{document.body.classList.toggle('presentation');toast('Presentation layout toggled.');}}catch{document.body.classList.toggle('presentation');toast('Presentation layout toggled.');}});
@@ -183,5 +277,5 @@
     if(e.key==='ArrowRight'&&(view==='replay'||view==='scheduler')){e.preventDefault();view==='replay'?nextEvent():stepSim();}
   });
   new ResizeObserver(()=>{if(view==='attention')drawChart();}).observe($('attention-chart'));
-  renderReplay();renderAttention();renderEvidence();renderSim();showView(location.hash.slice(1));
+  prepareReplay();renderReplay();renderAttention();renderEvidence();renderSim();showView(location.hash.slice(1));
 })();

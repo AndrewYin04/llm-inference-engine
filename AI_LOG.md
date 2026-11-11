@@ -43,3 +43,6 @@ Validation: all six Node tests passed (recorded phase boundaries, completion-onl
 
 
 For the prefill-timing clarification, Codex inspected the generation branch's constructor, request timer boundaries, prefill executor, and synchronous output readback. CUDA setup/cuBLAS handle creation/model loading occur outside the request timers. The dashboard now describes prefill as a measured host wall-clock call, hatches the unwarmed first call, and explicitly states that possible first-use overhead was not diagnosed or separated. The builder adds timing-protocol metadata; durations are unchanged. NVIDIA's primary lazy-loading documentation was consulted as support for the warmup hypothesis, not as evidence of this run's cause. No GPU experiment or overhead estimate was performed.
+
+
+Codex updated the Inference Observatory with Rayaan’s scheduling evidence from `8f65d4a` and text transcript from `a969277`. The replay reconstructs four logical slots from the eight-request timing CSV, highlights the roughly 468 ms wait, and opens an illustrative policy comparison using the recorded token counts as budgets. The separate eight-prompt answers retain their own provenance. No inference or GPU profiling was rerun.
