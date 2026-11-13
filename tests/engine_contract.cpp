@@ -24,13 +24,47 @@ void valid_output(const TokenOutput& output)
     check(output.token == token, "Output token is not greedy argmax");
 }
 
+float tolerance(float expected)
+{
+    return 0.25f + 0.02f * std::abs(expected);
+}
+
+// Greedy choices that differ only because two logits are within the
+// tolerance of each other. Counted and printed, never silent.
+int near_ties = 0;
+
+// A differing token passes only as a near tie: in `logits` (from the run
+// that chose `chosen`), the other run's choice `other` scores within the
+// logit tolerance of the maximum.
+bool near_tie(const std::vector<float>& logits, int chosen, int other)
+{
+    return logits[other] >= logits[chosen] - tolerance(logits[chosen]);
+}
+
+void same_token(int actual, int expected, const std::vector<float>& expected_logits,
+                const std::vector<float>& actual_logits, const std::string& what)
+{
+    if (actual == expected)
+        return;
+    const bool tie = !expected_logits.empty() && near_tie(expected_logits, expected, actual) &&
+                     (actual_logits.empty() || near_tie(actual_logits, actual, expected));
+    std::string detail = " (token " + std::to_string(actual) + " instead of " + std::to_string(expected);
+    if (!expected_logits.empty())
+        detail += "; expected logits " + std::to_string(expected_logits[expected]) + " vs " +
+                  std::to_string(expected_logits[actual]);
+    detail += ")";
+    check(tie, what + " changed the token" + detail);
+    ++near_ties;
+    std::cout << "near tie accepted: " << what << detail << '\n';
+}
+
 void same_output(const TokenOutput& actual, const TokenOutput& expected, const std::string& what = "Batching or slot reuse")
 {
     valid_output(actual);
     valid_output(expected);
-    check(actual.token == expected.token, what + " changed the token");
+    same_token(actual.token, expected.token, expected.logits, actual.logits, what);
     for (std::size_t i = 0; i < actual.logits.size(); ++i)
-        check(std::abs(actual.logits[i] - expected.logits[i]) <= 0.25f + 0.02f * std::abs(expected.logits[i]),
+        check(std::abs(actual.logits[i] - expected.logits[i]) <= tolerance(expected.logits[i]),
               what + " changed logits beyond tolerance");
 }
 
@@ -115,8 +149,9 @@ struct Trace
 };
 
 // Mixed lengths, batched or serial prefill, then decode steps whose batch
-// shrinks after the third step.
-Trace scenario(Engine& engine, bool batched)
+// shrinks after the third step. With a teacher trace, every step consumes the
+// teacher's tokens, so a near-tie token choice cannot change later inputs.
+Trace scenario(Engine& engine, bool batched, const Trace* teacher = nullptr)
 {
     const std::vector<std::vector<int>> prompts = {make_prompt(4, 1), make_prompt(97, 2), make_prompt(300, 3),
                                                    make_prompt(33, 4)};
@@ -129,8 +164,13 @@ Trace scenario(Engine& engine, bool batched)
         for (std::size_t i = 0; i < ids.size(); ++i)
             trace.outputs.push_back(engine.prefill(ids[i], prompts[i]));
     }
-    for (const auto& output : trace.outputs)
-        last.push_back(output.token);
+    std::size_t consumed = 0;  // outputs whose tokens were fed back
+    auto next_token = [&](std::size_t index) {
+        return teacher ? teacher->outputs.at(index).token : trace.outputs.at(index).token;
+    };
+    for (std::size_t i = 0; i < trace.outputs.size(); ++i)
+        last.push_back(next_token(i));
+    consumed = trace.outputs.size();
     for (int step = 0; step < 5; ++step) {
         if (step == 3) {
             engine.release(ids.back());
@@ -138,9 +178,10 @@ Trace scenario(Engine& engine, bool batched)
             last.pop_back();
         }
         auto outputs = engine.decode_step(ids, last);
-        for (std::size_t i = 0; i < outputs.size(); ++i)
-            last[i] = outputs[i].token;
         trace.outputs.insert(trace.outputs.end(), outputs.begin(), outputs.end());
+        for (std::size_t i = 0; i < outputs.size(); ++i)
+            last[i] = next_token(consumed + i);
+        consumed += outputs.size();
     }
     for (auto id : ids)
         engine.release(id);
@@ -151,10 +192,12 @@ void same_trace(const Trace& actual, const Trace& expected, const std::string& w
 {
     check(actual.outputs.size() == expected.outputs.size(), what + " returned a different number of outputs");
     for (std::size_t i = 0; i < actual.outputs.size(); ++i) {
-        if (expected.outputs[i].logits.empty() || actual.outputs[i].logits.empty())
-            check(actual.outputs[i].token == expected.outputs[i].token, what + " changed a token");
+        const auto& a = actual.outputs[i];
+        const auto& e = expected.outputs[i];
+        if (e.logits.empty() || a.logits.empty())
+            same_token(a.token, e.token, e.logits, a.logits, what);
         else
-            same_output(actual.outputs[i], expected.outputs[i], what);
+            same_output(a, e, what);
     }
 }
 
@@ -174,21 +217,21 @@ void mode_contracts(Engine& engine)
                 options.fused_norm = fused_norm;
                 options.gemm = gemm;
                 engine.set_options(options);
-                const Trace serial = scenario(engine, false);
+                const Trace serial = scenario(engine, false, &reference);
                 same_trace(serial, reference, describe(options));
-                same_trace(scenario(engine, true), serial, describe(options) + " with batched prefill");
+                same_trace(scenario(engine, true, &reference), serial, describe(options) + " with batched prefill");
                 for (auto output : {OutputMode::gpu, OutputMode::fused}) {
                     options.output = output;
                     engine.set_options(options);
-                    const Trace selected = scenario(engine, true);
+                    const Trace selected = scenario(engine, true, &reference);
                     for (const auto& row : selected.outputs)
                         check(row.logits.empty(), "GPU selection returned logits");
                     same_trace(selected, serial, describe(options));
                     options.cuda_graphs = true;
                     engine.set_options(options);
                     // Twice: the first run captures each batch size, the second replays.
-                    same_trace(scenario(engine, true), selected, describe(options) + " (capturing)");
-                    same_trace(scenario(engine, true), selected, describe(options) + " (replaying)");
+                    same_trace(scenario(engine, true, &reference), serial, describe(options) + " (capturing)");
+                    same_trace(scenario(engine, true, &reference), serial, describe(options) + " (replaying)");
                     options.cuda_graphs = false;
                 }
                 options.output = OutputMode::cpu;
@@ -275,6 +318,7 @@ int main(int argc, char** argv)
             }
             if (test_modes)
                 mode_contracts(engine);
+            std::cout << "near ties accepted: " << near_ties << '\n';
             std::cout << "{\"status\":\"passed\"}\n";
         } else {
             check(!input.empty() && !output.empty(), "--requests and --output are required");
