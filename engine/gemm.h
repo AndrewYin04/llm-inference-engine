@@ -29,13 +29,16 @@ public:
     void project(Backend backend, const __nv_bfloat16* input, int lda, const __nv_bfloat16* weight,
                  __nv_bfloat16* output, int ldc, int rows, int k, int n);
     // While true, new cuBLASLt shapes take the heuristic's first choice
-    // without timing, which graph capture requires.
+    // without timing, which graph capture requires. Shapes with more rows than
+    // max_requests (prefill, whose row count rarely repeats) never time
+    // candidates either: timing 8 algorithms per new prompt length cost more
+    // than it saved.
     bool capturing = false;
 
 private:
     cublasLtMatmulAlgo_t tune(cublasLtMatmulDesc_t operation, cublasLtMatrixLayout_t a, cublasLtMatrixLayout_t b,
                               cublasLtMatrixLayout_t c, const __nv_bfloat16* input, const __nv_bfloat16* weight,
-                              __nv_bfloat16* output);
+                              __nv_bfloat16* output, int rows);
 
     cudaStream_t stream;
     void* workspace;
