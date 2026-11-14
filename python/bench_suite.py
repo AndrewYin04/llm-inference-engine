@@ -46,22 +46,24 @@ STEPS = [
      ["--output-mode", "gpu", "--attention", "fast", "--fused-norm", "--gemm", "fused"]),
     ("+cublaslt", "cuBLASLt with tuned algorithms", "continuous", 16,
      ["--output-mode", "gpu", "--attention", "fast", "--fused-norm", "--gemm", "lt"]),
-    ("+custom-gemm", "weight-streaming decode GEMM instead of cuBLASLt", "continuous", 16,
-     ["--output-mode", "gpu", "--attention", "fast", "--fused-norm", "--gemm", "custom"]),
-    ("+fused-output", "logits and argmax in one kernel", "continuous", 16,
-     ["--output-mode", "fused", "--attention", "fast", "--fused-norm", "--gemm", "custom"]),
     ("+batched-prefill", "admitted prompts prefilled together", "continuous", 16,
-     ["--output-mode", "fused", "--attention", "fast", "--fused-norm", "--gemm", "custom", "--prefill", "batched"]),
+     ["--output-mode", "gpu", "--attention", "fast", "--fused-norm", "--gemm", "lt", "--prefill", "batched"]),
     ("+cuda-graphs", "decode steps replayed from CUDA graphs", "continuous", 16,
-     ["--output-mode", "fused", "--attention", "fast", "--fused-norm", "--gemm", "custom", "--prefill", "batched",
+     ["--output-mode", "gpu", "--attention", "fast", "--fused-norm", "--gemm", "lt", "--prefill", "batched",
       "--cuda-graphs"]),
 ]
-OPTIMIZED = STEPS[-1][4]
+LADDER_TOP = STEPS[-1][4]
+# --preset optimized: the ladder's top row on compute capability 8.0 and newer;
+# the custom GEMM and fused output kernel below that (engine/engine.h).
+OPTIMIZED = ["--preset", "optimized"]
 CONTROLS = [
-    ("fixed-optimized", "fixed batching with every engine optimization", "fixed", 16, OPTIMIZED),
-    ("serial-optimized", "one request at a time with every engine optimization", "fixed", 1, OPTIMIZED),
-    ("optimized-cublaslt", "every optimization, cuBLASLt instead of the custom GEMM", "continuous", 16,
-     [f if f != "custom" else "lt" for f in OPTIMIZED]),
+    ("custom-gemm", "top row with the weight-streaming decode GEMM", "continuous", 16,
+     [f if f != "lt" else "custom" for f in LADDER_TOP]),
+    ("custom-fused-output", "custom GEMM plus logits and argmax in one kernel", "continuous", 16,
+     [{"lt": "custom", "gpu": "fused"}.get(f, f) for f in LADDER_TOP]),
+    ("preset-optimized", "--preset optimized, kernels chosen for this GPU", "continuous", 16, OPTIMIZED),
+    ("fixed-optimized", "fixed batching with --preset optimized", "fixed", 16, OPTIMIZED),
+    ("serial-optimized", "one request at a time with --preset optimized", "fixed", 1, OPTIMIZED),
 ]
 PROFILES = {
     # requests, max prompt, max output, repeats
@@ -229,7 +231,7 @@ def main():
                          **m, "speedup_vs_serial_naive": m["tokens_per_second"] / baseline_tps,
                          "distinct_outputs": len(fingerprints)})
             last[name] = runner.rows[selected[-1]["label"]]
-        capacity_tps = next(r["tokens_per_second"] for r in rows if r["config"] == "+cuda-graphs")
+        capacity_tps = next(r["tokens_per_second"] for r in rows if r["config"] == "preset-optimized")
         table("ladder", rows, [
             ("config", "Configuration", ""), ("change", "Change", ""),
             ("tokens_per_second", "Tokens/s", ".1f"), ("speedup_vs_serial_naive", "vs serial", ".2f"),
@@ -239,9 +241,9 @@ def main():
         ], "Optimization ladder",
             f"{metadata['mixed_workload']['requests']} requests submitted at once, "
             f"{metadata['mixed_workload']['output_tokens']} output tokens, median of {profile['repeats']} runs. "
-            "Each step adds one change to the previous row; the last three rows are controls.")
+            f"Each step adds one change to the previous row; the last {len(CONTROLS)} rows are controls.")
         for name, pair in {"naive": ("fixed-naive", "continuous-naive"),
-                           "optimized": ("fixed-optimized", "+cuda-graphs")}.items():
+                           "optimized": ("fixed-optimized", "preset-optimized")}.items():
             f = next(r for r in rows if r["config"] == pair[0])
             c = next(r for r in rows if r["config"] == pair[1])
             report.append(f"- Scheduler effect, {name} engine: continuous/fixed throughput "
@@ -251,14 +253,14 @@ def main():
         report.append("")
         timeline_svg([("fixed (naive engine)", last["fixed-naive"]),
                       ("continuous (naive engine)", last["continuous-naive"]),
-                      ("continuous (optimized engine)", last["+cuda-graphs"])],
+                      ("continuous (optimized engine)", last["preset-optimized"])],
                      args.output / "ladder-timeline.svg")
         report.extend(["![Request timelines](ladder-timeline.svg)", ""])
         finish()
 
     if "ops" in experiments:
         rows = []
-        for name, flags in [("naive", NAIVE), ("optimized", [f for f in OPTIMIZED if f != "--cuda-graphs"])]:
+        for name, flags in [("naive", NAIVE), ("optimized", OPTIMIZED)]:
             record = runner.run(f"ops-{name}", mixed_path, "continuous", 16, flags, ["--op-timing"])
             for phase in ("gpu_prefill", "gpu_decode"):
                 data = record["summary"][phase]
@@ -291,7 +293,7 @@ def main():
                          "max_new_tokens": profile["max_output"] * 2, "arrival_ms": 0} for i in range(16)]
             path = workload(f"context-{length}", requests)
             for attention in ("naive", "fast"):
-                flags = [f if f not in ("fast",) else attention for f in OPTIMIZED]
+                flags = OPTIMIZED + ["--attention", attention]
                 m = metrics([runner.run(f"context-{length}-{attention}", path, "continuous", 16, flags)])
                 rows.append({"prompt_tokens": length, "final_context": length + profile["max_output"] * 2,
                              "attention": attention, **m})

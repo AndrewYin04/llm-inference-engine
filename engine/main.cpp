@@ -147,7 +147,7 @@ int main(int argc, char** argv)
         EngineOptions engine_options;
         const std::string preset = args.contains("--preset") ? args.at("--preset") : "baseline";
         if (preset == "optimized") {
-            engine_options = {AttentionKernel::fast, true, GemmMode::lt, OutputMode::fused, true, false};
+            engine_options = optimized_options();
             options.batched_prefill = true;
         } else if (preset != "baseline") {
             throw std::invalid_argument("--preset must be baseline or optimized");

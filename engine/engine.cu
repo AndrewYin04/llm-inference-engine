@@ -284,6 +284,21 @@ const char* to_string(GemmMode value)
            : value == GemmMode::lt     ? "lt"
                                        : "custom";
 }
+EngineOptions optimized_options()
+{
+    int device = 0, major = 0;
+    check_cuda(cudaGetDevice(&device), "get CUDA device");
+    check_cuda(cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, device),
+               "get compute capability");
+    EngineOptions options;
+    options.attention = AttentionKernel::fast;
+    options.fused_norm = true;
+    options.gemm = major >= 8 ? GemmMode::lt : GemmMode::custom;
+    options.output = major >= 8 ? OutputMode::gpu : OutputMode::fused;
+    options.cuda_graphs = true;
+    return options;
+}
+
 const char* to_string(OutputMode value)
 {
     return value == OutputMode::cpu ? "cpu" : value == OutputMode::gpu ? "gpu" : "fused";
