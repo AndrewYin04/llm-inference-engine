@@ -294,7 +294,7 @@ EngineOptions optimized_options()
     options.attention = AttentionKernel::fast;
     options.fused_norm = true;
     options.gemm = major >= 8 ? GemmMode::lt : GemmMode::custom;
-    options.output = major >= 8 ? OutputMode::gpu : OutputMode::fused;
+    options.output = OutputMode::gpu;
     options.cuda_graphs = true;
     return options;
 }

@@ -52,9 +52,9 @@ const char* to_string(OutputMode value);
 // Every optimization, with the projection and output kernels that measured
 // fastest on the current device's generation. GPUs before compute capability
 // 8.0 have no BF16 tensor cores, so cuBLAS runs batched BF16 projections far
-// below memory bandwidth there and the weight-streaming GEMM plus the fused
-// logits/argmax kernel win (GTX 1650 Ti). From 8.0 on, cuBLASLt with GPU
-// argmax wins (GH200).
+// below memory bandwidth there and the weight-streaming GEMM wins (GTX 1650
+// Ti); from 8.0 on, cuBLASLt wins (GH200). The fused logits/argmax kernel lost
+// to GEMM plus a separate argmax on both, so neither preset uses it.
 EngineOptions optimized_options();
 
 struct PhaseTimes

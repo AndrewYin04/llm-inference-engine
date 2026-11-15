@@ -53,8 +53,8 @@ STEPS = [
       "--cuda-graphs"]),
 ]
 LADDER_TOP = STEPS[-1][4]
-# --preset optimized: the ladder's top row on compute capability 8.0 and newer;
-# the custom GEMM and fused output kernel below that (engine/engine.h).
+# --preset optimized: the ladder's top row on compute capability 8.0 and newer,
+# the custom-gemm row below that (engine/engine.h).
 OPTIMIZED = ["--preset", "optimized"]
 CONTROLS = [
     ("custom-gemm", "top row with the weight-streaming decode GEMM", "continuous", 16,
