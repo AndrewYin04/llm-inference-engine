@@ -1,0 +1,10 @@
+stage	status	seconds
+env	PASS	24
+build	PASS	22
+cpu	PASS	0
+contracts	PASS	10
+modes	PASS	115
+kernel-ref	FAIL	8
+model-ref	PASS	77
+sanitizers	FAIL	812
+kernel-bench	FAIL	0
