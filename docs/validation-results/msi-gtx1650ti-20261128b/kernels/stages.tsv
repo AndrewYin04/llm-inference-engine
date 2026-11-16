@@ -1,0 +1,5 @@
+stage	status	seconds
+build	PASS	1
+kernel-ref	PASS	7
+sanitizers	PASS	2031
+kernel-bench	PASS	10

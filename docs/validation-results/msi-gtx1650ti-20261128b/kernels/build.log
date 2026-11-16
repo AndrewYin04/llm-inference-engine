@@ -1,0 +1,9 @@
+-- Configuring done (0.3s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/agent/school/llm-inference-engine/build-suite-sm75
+[ 12%] Built target inference_runtime
+[ 62%] Built target kernel_bench
+[ 62%] Built target inference_engine
+[ 75%] Built target runtime_test
+[100%] Built target engine_contract
+[100%] Built target inference

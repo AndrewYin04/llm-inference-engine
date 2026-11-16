@@ -1,0 +1,18 @@
+passed attention=naive fused_norm=off gemm=separate output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=naive fused_norm=off gemm=fused output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=naive fused_norm=off gemm=lt output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=naive fused_norm=off gemm=custom output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=naive fused_norm=on gemm=separate output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=naive fused_norm=on gemm=fused output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=naive fused_norm=on gemm=lt output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=naive fused_norm=on gemm=custom output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=off gemm=separate output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=off gemm=fused output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=off gemm=lt output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=off gemm=custom output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=on gemm=separate output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=on gemm=fused output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=on gemm=lt output=cpu graphs=off with every output mode, graphs, batched prefill
+passed attention=fast fused_norm=on gemm=custom output=cpu graphs=off with every output mode, graphs, batched prefill
+near ties accepted: 0
+{"status":"passed"}
