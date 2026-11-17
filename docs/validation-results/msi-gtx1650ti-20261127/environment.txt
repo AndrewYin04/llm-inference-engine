@@ -1,0 +1,11 @@
+GPU:
+NVIDIA GeForce GTX 1650 Ti, 7.5, 4096 MiB, 595.84
+nvcc:
+Cuda compilation tools, release 13.2, V13.2.86
+Build cuda_13.2.r13.2/compiler.37953736_0
+gcc: gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+cmake: cmake version 4.2.3
+python: 3.12.16 torch 2.8.0+cu128 transformers 4.56.2
+model: unsloth/Llama-3.2-1B-Instruct mirror, model.safetensors sha256 1ff795ff6a07e6a68085d206fb84417da2f083f68391c2843cd2b8ac6df8538f, config.json sha256 dfb67fd8afe73a1c75245824ef9d64a6ba8983025447e3bf76aa1ea57ee46152
+build: cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=75
+source: efdbb4f plus the uncommitted feature/continuous-batching changes

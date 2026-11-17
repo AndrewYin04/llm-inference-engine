@@ -1,0 +1,16 @@
+\section{Related Work}
+\label{sec:related}
+
+Orca~\cite{orca} introduced iteration-level scheduling, the policy we call
+continuous batching, and selective batching of non-attention operations across
+requests of different lengths. vLLM~\cite{vllm} added PagedAttention, which
+stores the KV cache in fixed-size blocks so that memory is allocated per token
+rather than per maximum sequence; our engine instead reserves a fixed
+2,048-token slot per request, which is simpler and wastes memory for short
+requests. Sarathi-Serve~\cite{sarathi} splits long prefills into chunks and
+mixes them with decode steps, addressing the prefill interference that our
+serial prefill shows. FlashAttention~\cite{flashattention} tiles attention to
+keep scores in on-chip memory; Flash-Decoding splits long contexts across
+thread blocks for small decode batches, which our attention kernel does not
+yet do. TensorRT-LLM and SGLang combine these techniques with CUDA graph
+capture of decode steps, which we also evaluate.

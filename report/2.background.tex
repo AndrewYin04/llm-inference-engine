@@ -1,0 +1,37 @@
+\section{Background}
+\label{sec:background}
+
+\paragraph{Autoregressive decoding.} A decoder-only transformer turns a prompt
+into text one token at a time. \emph{Prefill} runs the whole prompt through
+the model in one pass and produces the first output token. Each later
+\emph{decode step} feeds back the previous token and produces the next one.
+Llama 3.2 1B, the model we serve, has 16 layers, a hidden width of 2,048, and a
+vocabulary of 128,256 tokens, for 1.24 billion parameters (2.47 GB in BF16).
+
+\paragraph{The KV cache.} Attention at position $t$ needs the keys and values
+of positions $0..t$. Storing them in a key/value (KV) cache avoids recomputing
+them every step. The model uses grouped-query attention: 32 query heads share 8
+key/value heads, so four query heads read the same cached keys and values. One
+token's cache entry over all layers is
+$16 \times 2 \times 8 \times 64 \times 2 = 32$\,KiB.
+
+\paragraph{Why batching helps decode.} A decode step multiplies one activation
+row per request by every weight matrix. With one request the GPU streams all
+2.47 GB of weights to do 2.5 GFLOP of work, so the step is limited by memory
+bandwidth, not arithmetic. Running $B$ requests in the same step reads the
+weights once for $B$ rows, so throughput grows almost linearly in $B$ until the
+step becomes compute-bound.
+
+\paragraph{Fixed and continuous batching.} With \emph{fixed} (static)
+batching, a group of requests is admitted, and nothing new is admitted until
+the whole group finishes. Requests finish at different times, because output
+lengths differ, so slots sit idle while the longest request runs.
+\emph{Continuous} (iteration-level) batching~\cite{orca} decides admission at
+every decode step: a finished request's slot is refilled immediately. The cost
+is that each admission runs a prefill between decode steps, which delays every
+running request.
+
+\paragraph{BF16.} BF16 keeps FP32's 8-bit exponent but only 8 bits of
+mantissa, so one unit in the last place is $2^{-7}$ of the value: 0.125 for a
+logit near 16. Two correct BF16 implementations that sum in different orders
+therefore disagree in the last bit of many logits.

@@ -1,0 +1,25 @@
+{
+  "profile": "full",
+  "requests": 64,
+  "max_prompt": 384,
+  "max_output": 256,
+  "repeats": 3,
+  "seed": 37,
+  "experiments": [
+    "ladder",
+    "ops",
+    "batch",
+    "context",
+    "load"
+  ],
+  "engine_sha256": "7dc55599a3bca182a400ecc11099e611f068352c2f0c6834098058b9e19b436c",
+  "host": "andrewyin-GF75-Thin-10SCSXR",
+  "python": "3.14.4",
+  "mixed_workload": {
+    "requests": 64,
+    "prompt_tokens": 7229,
+    "output_tokens": 5571
+  },
+  "ignore_eos": true,
+  "slurm_job": null
+}

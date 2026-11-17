@@ -52,3 +52,35 @@ the prompts, summary, and readable answer transcript, labeling their provenance.
 The eight reported token counts sum to 466; six requests stopped at EOS and two
 at the output limit. No original Vista tokenized-input or JSONL files were supplied
 for this demo, and no new numerical validation or repeated benchmark is claimed.
+
+On October 28–30, 2026, Claude Code (Anthropic, Claude Opus 5.5) implemented
+the continuous-batching scheduler and its evaluation at Andrew's request: the
+shared fixed/continuous scheduler loop, timed arrivals, the fixed-group timeout,
+`--ignore-eos`, GPU greedy selection, the packed index upload, optional CUDA
+graph replay of decode steps, in-process warm-up, latency percentiles and slot
+occupancy in the summary, `python/compare_schedulers.py`, and new runtime,
+executor, and Python tests. It removed the compute-capability 8.0 minimum at
+Andrew's request, made the RoPE factor come from `config.json`, and ran the
+Hugging Face reference in a child process so that both fit on a 4 GB GPU.
+Claude built and ran everything on the team's GTX 1650 Ti laptop with a public
+copy of the checkpoint whose weights match the Vista SHA-256; see
+`docs/validation-results/msi-gtx1650ti-20261127/`. The changes touch kernel
+launch signatures and the output path owned by other members; they should
+review them. No Vista run or Nsight profile was made.
+
+On November 1–6, 2026, at Andrew's request to finish the project including the
+other members' parts, Claude Code (Anthropic) implemented the optimized kernels
+in every proposal area: Tu's grouped-query attention and vectorized KV store;
+Aaron's fused residual + RMSNorm, single-launch RoPE, and vectorized SiLU;
+Rayaan's fused and cuBLASLt projections, custom decode GEMM, and fused
+logits + argmax; and Andrew's batched prefill with its packing kernel. It made
+every optimization a run-time switch with the original kernels as defaults,
+and wrote `kernel_bench`, `engine_contract --modes`, `kernel_reference.py`,
+`precision_study.py`, `bench_suite.py`, `report_tables.py`,
+`scripts/run_suite.sh`, the Vista runbook, the final report draft
+(`report/paper.tex`), and the slides (`report/slides.tex`). Everything was
+built and run on the team's GTX 1650 Ti; the FP32 precision study ran on
+Andrew's laptop CPU. The tolerance criterion in the precision study was chosen
+after seeing the first measurement. The contributions section of the report
+lists the proposal's ownership; each member must confirm or correct it and
+review the code in their area, since an AI wrote it. No Vista run was made.
