@@ -1,0 +1,41 @@
+\documentclass[sigplan,screen,10pt]{acmart}
+\settopmatter{printfolios=true,printccs=false,printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\setcopyright{none}
+\acmConference[ECE 379K]{ECE 379K Multithreaded Programming Final Project}{December 2026}{Austin, TX}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{pgfplotstable}
+
+\pagestyle{plain}
+
+% Measured numbers and tables come from python/report_tables.py.
+\input{generated/macros}
+
+\begin{document}
+
+\title{Continuous Batching for GPU Transformer Inference}
+
+\author{Aaron Cheng, Andrew (Tzu Chu) Yin, Syed Rayaan Hasan, Tu Duong}
+\affiliation{
+  \institution{The University of Texas at Austin}
+}
+\email{{ahc993, ay7768, srh3787, qd867}@eid.utexas.edu}
+
+\input{0.abstract}
+
+\maketitle
+
+\input{1.introduction}
+\input{2.background}
+\input{3.approach}
+\input{4.evaluation}
+\input{5.related_work}
+\input{6.conclusion}
+
+\bibliographystyle{acm}
+\bibliography{ref}
+
+\end{document}
+\endinput

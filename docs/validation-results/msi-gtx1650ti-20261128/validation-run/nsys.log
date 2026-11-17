@@ -1,0 +1,164 @@
+{
+  "batch_size": 16,
+  "batch_timeout_ms": null,
+  "decode_ms": 4106.736676999999,
+  "decode_steps": 61,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 7882.457921,
+  "engine": {
+    "attention": "naive",
+    "cuda_graphs": false,
+    "fused_norm": false,
+    "gemm": "separate",
+    "op_timing": false,
+    "output": "cpu"
+  },
+  "executor_busy_fraction": 0.9991105894797961,
+  "executor_idle_ms": 7.010741000001872,
+  "gpu_busy_ms": 7720.47204208374,
+  "gpu_decode": {
+    "calls": 61,
+    "gpu_ms": 3960.5166969299316,
+    "op_ms": {},
+    "rows": 431
+  },
+  "gpu_prefill": {
+    "calls": 24,
+    "gpu_ms": 3759.9553451538086,
+    "op_ms": {},
+    "rows": 2367
+  },
+  "host_overhead_ms": 154.97513791625806,
+  "ignore_eos": true,
+  "load_ms": 1369.848634,
+  "mean_decode_batch": 7.065573770491803,
+  "model_dir": "/home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 455,
+  "p95_total_ms": 7490.403335,
+  "prefill": "serial",
+  "prefill_calls": 24,
+  "prefill_ms": 3768.7105029999993,
+  "queue_ms": {
+    "max": 5169.03117,
+    "mean": 2209.6259979166666,
+    "p50": 1966.177724,
+    "p95": 4727.707005,
+    "p99": 5169.03117
+  },
+  "requests": 24,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 0.4415983606557377,
+  "status": "completed",
+  "tokens_per_second": 57.723111821227064,
+  "total_ms": {
+    "max": 7882.428325,
+    "mean": 5519.527182124999,
+    "p50": 5716.295297,
+    "p95": 7490.403335,
+    "p99": 7882.428325
+  },
+  "ttft_ms": {
+    "max": 5240.751959,
+    "mean": 2366.6556022083328,
+    "p50": 2039.948886,
+    "p95": 5069.12777,
+    "p99": 5240.751959
+  },
+  "warmup_ms": 6815.906521
+}
+Collecting data...
+Generating '/tmp/nsys-agent/nsys-report-630a.qdstrm'
+[1/1] [0%                          ] nsys-naive.nsys-rep[1/1] [0%                          ] nsys-naive.nsys-rep[1/1] [1%                          ] nsys-naive.nsys-rep[1/1] [2%                          ] nsys-naive.nsys-rep[1/1] [5%                          ] nsys-naive.nsys-rep[1/1] [6%                          ] nsys-naive.nsys-rep[1/1] [7%                          ] nsys-naive.nsys-rep[1/1] [9%                          ] nsys-naive.nsys-rep[1/1] [11%                         ] nsys-naive.nsys-rep[1/1] [13%                         ] nsys-naive.nsys-rep[1/1] [=16%                        ] nsys-naive.nsys-rep[1/1] [==18%                       ] nsys-naive.nsys-rep[1/1] [==19%                       ] nsys-naive.nsys-rep[1/1] [==20%                       ] nsys-naive.nsys-rep[1/1] [===============66%          ] nsys-naive.nsys-rep[1/1] [===================80%      ] nsys-naive.nsys-rep[1/1] [=======================96%  ] nsys-naive.nsys-rep[1/1] [========================98% ] nsys-naive.nsys-rep[1/1] [========================100%] nsys-naive.nsys-rep[1/1] [========================100%] nsys-naive.nsys-rep
+Generated:
+	/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive.nsys-rep
+Generating SQLite file /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive.sqlite from /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive.nsys-rep
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/cuda_gpu_kern_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive_cuda_gpu_kern_sum.csv]... PROCESSED
+
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/cuda_api_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive_cuda_api_sum.csv]... PROCESSED
+
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/cuda_gpu_mem_time_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive_cuda_gpu_mem_time_sum.csv]... PROCESSED
+
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/nvtx_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-naive_nvtx_sum.csv]... PROCESSED
+
+{
+  "batch_size": 16,
+  "batch_timeout_ms": null,
+  "decode_ms": 1288.4937360000006,
+  "decode_steps": 61,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 4197.482694,
+  "engine": {
+    "attention": "fast",
+    "cuda_graphs": true,
+    "fused_norm": true,
+    "gemm": "custom",
+    "op_timing": false,
+    "output": "fused"
+  },
+  "executor_busy_fraction": 0.9997826075611213,
+  "executor_idle_ms": 0.9125009999997928,
+  "gpu_busy_ms": 4195.505051612854,
+  "gpu_decode": {
+    "calls": 61,
+    "gpu_ms": 1287.7754907608032,
+    "op_ms": {},
+    "rows": 431
+  },
+  "gpu_prefill": {
+    "calls": 11,
+    "gpu_ms": 2907.729560852051,
+    "op_ms": {},
+    "rows": 2367
+  },
+  "host_overhead_ms": 1.0651413871464683,
+  "ignore_eos": true,
+  "load_ms": 1381.929654,
+  "mean_decode_batch": 7.065573770491803,
+  "model_dir": "/home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 455,
+  "p95_total_ms": 3922.663251,
+  "prefill": "batched",
+  "prefill_calls": 11,
+  "prefill_ms": 2908.076457,
+  "queue_ms": {
+    "max": 3065.293683,
+    "mean": 1361.0327507499999,
+    "p50": 1185.313683,
+    "p95": 3065.293683,
+    "p99": 3065.293683
+  },
+  "requests": 24,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 0.4415983606557377,
+  "status": "completed",
+  "tokens_per_second": 108.39830278523597,
+  "total_ms": {
+    "max": 4197.454236,
+    "mean": 3317.1154386250005,
+    "p50": 3603.246123,
+    "p95": 3922.663251,
+    "p99": 4197.454236
+  },
+  "ttft_ms": {
+    "max": 3409.886693,
+    "mean": 1739.857456125,
+    "p50": 1733.960108,
+    "p95": 3409.886693,
+    "p99": 3409.886693
+  },
+  "warmup_ms": 4085.795994
+}
+Collecting data...
+Generating '/tmp/nsys-agent/nsys-report-86dd.qdstrm'
+[1/1] [0%                          ] nsys-optimized.nsys-rep[1/1] [0%                          ] nsys-optimized.nsys-rep[1/1] [1%                          ] nsys-optimized.nsys-rep[1/1] [2%                          ] nsys-optimized.nsys-rep[1/1] [5%                          ] nsys-optimized.nsys-rep[1/1] [6%                          ] nsys-optimized.nsys-rep[1/1] [12%                         ] nsys-optimized.nsys-rep[1/1] [==19%                       ] nsys-optimized.nsys-rep[1/1] [==20%                       ] nsys-optimized.nsys-rep[1/1] [====================83%     ] nsys-optimized.nsys-rep[1/1] [=====================87%    ] nsys-optimized.nsys-rep[1/1] [=====================88%    ] nsys-optimized.nsys-rep[1/1] [=======================96%  ] nsys-optimized.nsys-rep[1/1] [========================98% ] nsys-optimized.nsys-rep[1/1] [========================100%] nsys-optimized.nsys-rep[1/1] [========================100%] nsys-optimized.nsys-rep
+Generated:
+	/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized.nsys-rep
+Generating SQLite file /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized.sqlite from /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized.nsys-rep
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/cuda_gpu_kern_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized_cuda_gpu_kern_sum.csv]... PROCESSED
+
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/cuda_api_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized_cuda_api_sum.csv]... PROCESSED
+
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/cuda_gpu_mem_time_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized_cuda_gpu_mem_time_sum.csv]... PROCESSED
+
+Processing [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized.sqlite] with [/home/agent/school/llm-inference-engine/.cache/tools/nsys/opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/reports/nvtx_sum.py] to [/home/agent/school/llm-inference-engine/results/msi/run-suite-quick/nsys-optimized_nvtx_sum.csv]... PROCESSED
+

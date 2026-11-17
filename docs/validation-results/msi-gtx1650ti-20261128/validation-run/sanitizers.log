@@ -1,0 +1,18 @@
+--- memcheck, engine_contract --contracts
+========= COMPUTE-SANITIZER
+passed base contracts, baseline and optimized kernels
+{"status":"passed"}
+========= LEAK SUMMARY: 0 bytes leaked in 0 allocations
+========= ERROR SUMMARY: 0 errors
+--- memcheck, kernel_bench --profile-once
+========= COMPUTE-SANITIZER
+ran every kernel variant once
+========= ERROR SUMMARY: 0 errors
+--- racecheck, kernel_bench --profile-once
+========= COMPUTE-SANITIZER
+ran every kernel variant once
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)
+--- synccheck, kernel_bench --profile-once
+========= COMPUTE-SANITIZER
+ran every kernel variant once
+========= ERROR SUMMARY: 0 errors

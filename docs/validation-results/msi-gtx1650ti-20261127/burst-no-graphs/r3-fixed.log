@@ -1,0 +1,47 @@
+{
+  "batch_size": 16,
+  "batch_timeout_ms": null,
+  "cuda_graphs": false,
+  "decode_ms": 75158.668611,
+  "decode_steps": 872,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 87080.36114,
+  "executor_busy_fraction": 0.9999615979543928,
+  "executor_idle_ms": 3.344063999989885,
+  "ignore_eos": true,
+  "load_ms": 916.757327,
+  "mean_decode_batch": 6.315366972477064,
+  "model_dir": "models/Llama-3.2-1B-Instruct",
+  "output_tokens": 5571,
+  "p95_total_ms": 83251.480106,
+  "prefill": "serial",
+  "prefill_calls": 64,
+  "prefill_ms": 11918.348465,
+  "queue_ms": {
+    "max": 71611.981867,
+    "mean": 36492.49140760937,
+    "p50": 26680.638603,
+    "p95": 70577.49297,
+    "p99": 71611.981867
+  },
+  "requests": 64,
+  "scheduler": "fixed_batch",
+  "slot_occupancy": 0.3947104357798165,
+  "status": "completed",
+  "tokens_per_second": 63.97538925043553,
+  "total_ms": {
+    "max": 87080.335064,
+    "mean": 45931.66048421874,
+    "p50": 47406.814926,
+    "p95": 83251.480106,
+    "p99": 87080.335064
+  },
+  "ttft_ms": {
+    "max": 71683.805889,
+    "mean": 36678.71560237501,
+    "p50": 26755.026293,
+    "p95": 70987.84268,
+    "p99": 71683.805889
+  },
+  "warmup_ms": 6765.147896
+}

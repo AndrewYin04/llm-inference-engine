@@ -8,35 +8,32 @@ The proposal targets at least 16 simultaneously active requests and at least 25%
 
 ## Current implementation status
 
-The implementation is on `feature/inference-baseline`. To use it after cloning:
-
-```sh
-git switch feature/inference-baseline
-```
-
-For a fresh clone that has only the remote branch, use `git switch --track origin/feature/inference-baseline` instead. This branch contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed from this branch.
+Continuous batching, the optimized kernels, the benchmark suite, the report, and the MSI GPU results are on `feature/continuous-batching`, based on `main`. To run everything on Vista, follow the [Vista runbook](docs/vista-runbook.md). This branch contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed from this branch.
 
 | Component | Present in source | Validation or remaining work |
 | --- | --- | --- |
-| Model loader | BF16 checkpoint loading, configuration and tensor checks, corrected RoPE factor 8 | Checkpoint loaded successfully in the earlier Vista run |
-| Transformer executor | Shared prefill/decode, greedy selection, up to 16 active request slots | Earlier engine passed model comparisons and contracts; rerun the combined source |
-| KV cache and attention | Fixed storage of 1 GiB across 16 request slots, batched K/V writes, causal grouped-query attention | Validate the fixed-slot cache with the carried-over correction, then profile |
-| Fixed-batch scheduler | Queued input, EOS/length stopping, early completion reporting, cleanup | CPU contract tests exist; measure the current runtime on Vista |
-| Continuous scheduler | Not implemented | Refill slots as requests finish, retaining the same executor |
-| Text tools and references | Tokenizer encode/decode and full-model comparison | Earlier model comparison passed; repeat it with the combined engine |
-| Performance evaluation | Result files, aggregate timings, and a repeated fixed-batch harness | Profiling, benchmark runs, and fixed/continuous comparisons remain |
+| Model loader | BF16 checkpoint loading, configuration and tensor checks, RoPE factor read from `config.json`, fused weight layout | Loaded on Vista (GH200) and on the MSI (GTX 1650 Ti) |
+| Transformer executor | Shared prefill/decode, batched prefill, up to 16 active request slots, every optimization a run-time switch | All 16 kernel/projection combinations pass the executor contracts on the MSI |
+| Attention and KV cache | Original kernel and a grouped-query kernel; fixed 1 GiB cache across 16 slots | Both match PyTorch; optimized kernel 10-54x faster in decode on the MSI |
+| Norms, RoPE, activation | Original kernels and fused, vectorized replacements | Both match PyTorch |
+| Projections and output | cublasGemmEx, fused, tuned cuBLASLt, and a custom decode GEMM; CPU, GPU, and fused token selection | All match within tolerance; engine at least as close to FP32 as Hugging Face BF16 |
+| Scheduler | Fixed and continuous batching, timed arrivals, group timeout, batched prefill | CPU and ThreadSanitizer tests pass |
+| Evaluation | `scripts/run_suite.sh`: validation, kernel benchmarks, end-to-end ladder and sweeps, Nsight Systems and Compute | Ran end to end on the MSI; Vista run pending ([runbook](docs/vista-runbook.md)) |
+| Report and slides | `report/paper.tex`, `report/slides.tex`, tables generated from results | Built from MSI results; regenerate after the Vista run |
 
 Rayaan completed Vista validation on November 10, 2026. The [build records](docs/validation-results/vista-midterm/) and [model generation record](docs/validation-results/vista-model-20261110/README.md) show CUDA compilation, CPU tests, 21 corrected kernel comparisons, and successful two-request generation on an NVIDIA GH200. The initial RoPE factor 32 was corrected to the pinned checkpoint's factor 8 in `c411fce`.
 
 The [full validation record](docs/validation-results/vista-validation-20261110/README.md) contains six passing model comparisons across two prompts and three steps each. All greedy choices match and logits meet `rtol=0.02, atol=0.25`. [Executor checks](docs/validation-results/vista-contracts-20261110/) passed, including the 16-request capacity and 2,048-token sequence boundary. GPU memory, race, and synchronization checks reported no errors in the exercised cases. Both CPU ThreadSanitizer suites passed.
 
-These records identify the earlier paged-cache engine with the RoPE correction. This branch carries over that correction and the original evidence while keeping the simplified fixed-slot cache and input thread. A full GPU rerun of this combined source remains pending. The recorded generation timing is a single smoke test, not a repeated benchmark or scheduler speedup. See [validation instructions](docs/validation.md) and the [profiling guide](docs/profiling.md) for the next runs.
+These records identify the earlier paged-cache engine with the RoPE correction. This branch carries over that correction and the original evidence while keeping the simplified fixed-slot cache and input thread. The combined source has since run on the MSI GTX 1650 Ti (below); a Vista rerun remains pending. The recorded generation timing is a single smoke test, not a repeated benchmark or scheduler speedup. See [validation instructions](docs/validation.md) and the [profiling guide](docs/profiling.md) for the next runs.
 
 A later [eight-request fixed-batch demonstration](docs/validation-results/vista-fixed-batch-demo-20261110/README.md) completed successfully. Its timeline shows two short requests finishing by 82.79 ms while the next group waited until 550.78 ms. The figure uses timings transcribed from terminal output; it illustrates admission behavior, not a measured continuous-batching speedup.
 
 Additional [longer-prompt checks](docs/validation-results/vista-long-prefill-20261110/README.md) found an unresolved numerical discrepancy: 23 of 24 comparisons passed, all 24 greedy tokens matched, but the 473-token prompt's initial logits exceeded the existing tolerance in 29 entries. The isolated run reproduced it. A follow-up full-versus-split diagnostic also found path sensitivity in Hugging Face itself. No inference math or tolerances were changed; short-prompt passing results do not establish universal numerical agreement.
 
 An additional [eight-prompt text-generation demo](docs/validation-results/vista-midpoint-text-demo-20261110/README.md) completed with 466 generated tokens in 1,037.02 ms (449.36 tokens/s in this single run). Six requests ended at EOS and two reached their 128-token output limits. The preserved prompt/answer transcript demonstrates end-to-end generation; it is not an independent numerical validation or repeated performance benchmark.
+
+On November 27-28, 2026, the combined engine with both schedulers ran end to end on the team's [MSI GTX 1650 Ti](docs/validation-results/msi-gtx1650ti-20261127/README.md). Executor contracts, memcheck, and ThreadSanitizer passed, and Vista's two reference requests passed again with Vista's tokens. On 64 mixed-length requests submitted at once to 16 slots, continuous batching produced 107.0 output tokens/s against 64.0 for fixed batching (1.67x), with p95 latency at 0.60x the fixed policy's and identical tokens. This meets both proposal targets on this GPU. With Poisson arrivals at 0.8 requests/s, throughput rose only 1.10x because arrivals limited it, while p95 latency fell to 0.64x. These are laptop-GPU results; the Vista measurements remain to be run.
 
 ## Team ownership
 
@@ -60,7 +57,7 @@ prompts.json
   -> python/tokenizer.py encode
   -> requests.json (token IDs)
   -> engine/main.cpp
-  -> run_fixed_batches in engine/runtime.cpp
+  -> run_scheduler in engine/runtime.cpp (--policy fixed | continuous)
   -> Executor: prefill / decode_step / release
   -> Engine in engine/engine.cu
   -> CUDA operations in engine/kernels.cu + cuBLAS projections
@@ -71,10 +68,10 @@ prompts.json
 - `prefill(id, prompt)` reserves a free cache slot, consumes the prompt, and returns its first generated token. The cache contains the prompt, not that returned token yet.
 - `decode_step(ids, last_tokens)` consumes one token for each selected request and returns the next token. Output rows correspond to the input ID order, not necessarily slot order. Requests can have unequal cached lengths.
 - `release(id)` makes that request's slot available for reuse.
-- An `Engine` must be used by its creating thread. One CPU input thread parses the request file, then converts records and feeds a bounded queue while the main thread runs inference. Record conversion can overlap GPU work. The input does not specify timed arrivals.
+- An `Engine` must be used by its creating thread. One CPU input thread parses the request file, then converts records and submits each one to a bounded queue at its optional `arrival_ms`, while the main thread runs inference. Record conversion can overlap GPU work.
 - The same position-aware attention path serves prefill and decode. Numerical changes to that shared path can affect both.
 
-The baseline already batches KV writes into one kernel per layer and projects only the final prompt row to vocabulary logits. These are existing behaviors. It still transfers full logits to the CPU for greedy selection.
+The engine batches KV writes into one kernel per layer and projects only each prompt's final row to vocabulary logits. [Scheduler and continuous batching](docs/continuous-batching.md) describes both policies and their options; [engine variants](docs/engine-variants.md) describes each GPU optimization switch, its owner, and its measured effect.
 
 ## Design
 
@@ -99,7 +96,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=90
 cmake --build build --parallel
 ```
 
-Other compatible CUDA GPUs can serve as development fallbacks. For an A100, configure with `-DCMAKE_CUDA_ARCHITECTURES=80` instead. Use Vista for final performance measurements.
+Other CUDA GPUs can serve as development fallbacks: use `-DCMAKE_CUDA_ARCHITECTURES=80` for an A100 and `75` for the team's GTX 1650 Ti test laptop. The engine has no compute-capability minimum. On GPUs below 8.0, BF16 GEMMs run without tensor cores and are much slower. Use Vista for final performance measurements.
 
 For the text tools, install the Python dependencies and download the selected checkpoint using your approved Hugging Face access. Keep weights outside the repository. This command pins the model revision and downloads the BF16 checkpoint files the engine uses.
 
@@ -121,21 +118,23 @@ Put requests in `prompts.json`:
 ]
 ```
 
-Run the fixed-batch baseline:
+Run the fixed-batch baseline and continuous batching:
 
 ```sh
 python python/tokenizer.py encode --model /path/to/llama-1b --input prompts.json --output requests.json
-./build/inference --model /path/to/llama-1b --input requests.json --output results.jsonl --batch-size 16
-python python/tokenizer.py decode --model /path/to/llama-1b --input results.jsonl --output answers.jsonl
+./build/inference --model /path/to/llama-1b --input requests.json --output fixed.jsonl --policy fixed --batch-size 16 --warmup
+./build/inference --model /path/to/llama-1b --input requests.json --output continuous.jsonl --policy continuous --batch-size 16 --warmup
+./build/inference --model /path/to/llama-1b --input requests.json --output optimized.jsonl --policy continuous --warmup --preset optimized
+python python/tokenizer.py decode --model /path/to/llama-1b --input continuous.jsonl --output answers.jsonl
 ```
 
 Each request needs a unique nonnegative ID, 1 to 512 prompt tokens, and a positive output-token limit. Prompt plus requested output must fit 2,048 tokens. Generation is greedy and stops at EOS or the output limit. Use new output filenames for each run.
 
-The program writes completed requests to `results.jsonl` and aggregate timings to `results.jsonl.summary.json`. Model loading is measured separately from request processing. The input thread parses the file before queueing requests, then converts records while the GPU runner consumes fixed batches. Request times start when the runner starts, so they include waiting for input and earlier batches. A later invalid request can leave earlier completed results in the output; failed runs exit with an error and do not write a completed summary.
+The program writes completed requests to the output file and aggregate timings to `<output>.summary.json`. Model loading and `--warmup` are measured separately from request processing. Request times start at the request's `arrival_ms` (0 if absent), so they include waiting for a slot. A later invalid request can leave earlier completed results in the output; failed runs exit with an error and do not write a completed summary.
 
-Prefill is serial. Finished requests are reported immediately, but replacement requests are admitted only after the current fixed group finishes. `decode_ms` accumulates the duration of whole decode steps in which a request participates; it is not that request's exclusive GPU time.
+Prefill is serial. Fixed batching admits replacement requests only after the current group finishes; continuous batching admits them between decode steps. `decode_ms` accumulates the duration of whole decode steps in which a request participates; it is not that request's exclusive GPU time. See [the scheduler guide](docs/continuous-batching.md) for `--ignore-eos`, `--batch-timeout-ms`, `--cuda-graphs`, timed arrivals, and the summary fields.
 
-Only fixed batching is currently selectable; there is no `--policy continuous` option. For the eventual study, first compare fixed and continuous scheduling with identical GPU math, then compare an optimized engine against that baseline. Freeze inputs, model revision, precision, output/stop rules, and measurement settings. Retain an unoptimized attention path for paired comparisons.
+Compare the two policies on a seeded mixed-length workload with `python/compare_schedulers.py`; run every variant, sweep, and profile with `scripts/run_suite.sh` (see the [runbook](docs/vista-runbook.md)). Freeze inputs, model revision, precision, output/stop rules, and measurement settings, and retain an unoptimized attention path for paired comparisons of later kernel work.
 
 ## Tests and sources
 

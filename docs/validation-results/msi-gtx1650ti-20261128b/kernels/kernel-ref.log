@@ -1,0 +1,35 @@
+             rms-1-1 naive: passed (max error 0)
+             rms-1-1  fast: passed (max error 0)
+          rms-3-0.01 naive: passed (max error 0)
+          rms-3-0.01  fast: passed (max error 0)
+          rms-17-100 naive: passed (max error 0)
+          rms-17-100  fast: passed (max error 0)
+           add-rms-1 naive: passed (max error 0)
+           add-rms-1  fast: passed (max error 0)
+           add-rms-5 naive: passed (max error 0)
+           add-rms-5  fast: passed (max error 0)
+       rope-factor-8 naive: passed (max error 0)
+       rope-factor-8  fast: passed (max error 0)
+      rope-factor-32 naive: passed (max error 0)
+      rope-factor-32  fast: passed (max error 0)
+              silu-3 naive: passed (max error 0)
+              silu-3  fast: passed (max error 0)
+         attention-1 naive: passed (max error 0)
+         attention-1  fast: passed (max error 0)
+        attention-16 naive: passed (max error 0)
+        attention-16  fast: passed (max error 0)
+        attention-17 naive: passed (max error 0)
+        attention-17  fast: passed (max error 0)
+        attention-33 naive: passed (max error 0)
+        attention-33  fast: passed (max error 0)
+       attention-300 naive: passed (max error 0)
+       attention-300  fast: passed (max error 0)
+      attention-2048 naive: passed (max error 0.0002441)
+      attention-2048  fast: passed (max error 0.0001221)
+     logits-argmax-1 naive: passed
+     logits-argmax-1  fast: passed
+     logits-argmax-4 naive: passed
+     logits-argmax-4  fast: passed
+    logits-argmax-16 naive: passed
+    logits-argmax-16  fast: passed
+passed: /home/agent/school/llm-inference-engine/results/msi/run-preset-kernels/kernel-reference.json

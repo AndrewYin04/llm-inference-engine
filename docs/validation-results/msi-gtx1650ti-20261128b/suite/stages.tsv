@@ -1,0 +1,5 @@
+stage	status	seconds
+env	PASS	18
+build	PASS	22
+contracts	PASS	9
+suite	PASS	3832

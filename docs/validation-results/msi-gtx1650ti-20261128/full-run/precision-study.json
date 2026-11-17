@@ -1,0 +1,1719 @@
+{
+  "fixed_tolerance": {
+    "rtol": 0.02,
+    "atol": 0.25
+  },
+  "summary": {
+    "hf_bf16": {
+      "steps": 72,
+      "max_abs_error": {
+        "max": 0.44322705268859863,
+        "median": 0.21776998043060303
+      },
+      "mean_abs_error": 0.039434585372587073,
+      "steps_within_fixed_tolerance_of_fp32": 61,
+      "tokens_matching_fp32": 72
+    },
+    "baseline": {
+      "steps": 72,
+      "max_abs_error": {
+        "max": 0.41067981719970703,
+        "median": 0.20349550247192383
+      },
+      "mean_abs_error": 0.03552049234173408,
+      "steps_within_fixed_tolerance_of_fp32": 64,
+      "tokens_matching_fp32": 72
+    },
+    "optimized": {
+      "steps": 72,
+      "max_abs_error": {
+        "max": 0.470792293548584,
+        "median": 0.20512068271636963
+      },
+      "mean_abs_error": 0.03651471948074373,
+      "steps_within_fixed_tolerance_of_fp32": 63,
+      "tokens_matching_fp32": 72
+    }
+  },
+  "criterion": {
+    "baseline": {
+      "mean_error_not_larger": true,
+      "steps_within_tolerance_not_fewer": true,
+      "fp32_tokens_not_fewer": true,
+      "passed": true,
+      "per_step_max_error_ratio_to_hf_bf16": {
+        "max": 1.496988425711139,
+        "median": 0.9743254294699489
+      }
+    },
+    "optimized": {
+      "mean_error_not_larger": true,
+      "steps_within_tolerance_not_fewer": true,
+      "fp32_tokens_not_fewer": true,
+      "passed": true,
+      "per_step_max_error_ratio_to_hf_bf16": {
+        "max": 1.6228407009118477,
+        "median": 0.968992227905347
+      }
+    }
+  },
+  "per_step": [
+    {
+      "id": 0,
+      "step": 0,
+      "fp32_token": 32,
+      "hf_bf16": {
+        "max_abs_error": 0.25627779960632324,
+        "mean_abs_error": 0.039792312597976755,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2710237503051758,
+        "mean_abs_error": 0.035580163328381376,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.41252779960632324,
+        "mean_abs_error": 0.03890355516219523,
+        "outside_fixed_tolerance": 2,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 0,
+      "step": 1,
+      "fp32_token": 31963,
+      "hf_bf16": {
+        "max_abs_error": 0.1613081693649292,
+        "mean_abs_error": 0.024265268295708235,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1823596954345703,
+        "mean_abs_error": 0.02258032009937566,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.11886954307556152,
+        "mean_abs_error": 0.019987295106661685,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 0,
+      "step": 2,
+      "fp32_token": 320,
+      "hf_bf16": {
+        "max_abs_error": 0.16747784614562988,
+        "mean_abs_error": 0.029923965007527045,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.24816691875457764,
+        "mean_abs_error": 0.06027023025401826,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.20069575309753418,
+        "mean_abs_error": 0.05287514845732002,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 1,
+      "step": 0,
+      "fp32_token": 8586,
+      "hf_bf16": {
+        "max_abs_error": 0.20485496520996094,
+        "mean_abs_error": 0.03701392263292563,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1981973648071289,
+        "mean_abs_error": 0.03498396117408888,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.19060587882995605,
+        "mean_abs_error": 0.029142539340239613,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 1,
+      "step": 1,
+      "fp32_token": 596,
+      "hf_bf16": {
+        "max_abs_error": 0.1964573860168457,
+        "mean_abs_error": 0.02706989787862357,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1528644561767578,
+        "mean_abs_error": 0.02708122375127109,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.18178892135620117,
+        "mean_abs_error": 0.025619896179182568,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 1,
+      "step": 2,
+      "fp32_token": 264,
+      "hf_bf16": {
+        "max_abs_error": 0.1739349365234375,
+        "mean_abs_error": 0.022547141464620907,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.138946533203125,
+        "mean_abs_error": 0.022444014454517464,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2010650634765625,
+        "mean_abs_error": 0.03824085244745576,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 2,
+      "step": 0,
+      "fp32_token": 644,
+      "hf_bf16": {
+        "max_abs_error": 0.19091415405273438,
+        "mean_abs_error": 0.025914501408677355,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.16460752487182617,
+        "mean_abs_error": 0.026551878363606958,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2223677635192871,
+        "mean_abs_error": 0.044454172697427595,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 2,
+      "step": 1,
+      "fp32_token": 279,
+      "hf_bf16": {
+        "max_abs_error": 0.15541768074035645,
+        "mean_abs_error": 0.02661836673977307,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.13509464263916016,
+        "mean_abs_error": 0.023181249023328708,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.15242767333984375,
+        "mean_abs_error": 0.021710918512206502,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 2,
+      "step": 2,
+      "fp32_token": 2317,
+      "hf_bf16": {
+        "max_abs_error": 0.16173982620239258,
+        "mean_abs_error": 0.028327025417872832,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.11449766159057617,
+        "mean_abs_error": 0.020344629528420605,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.16954338550567627,
+        "mean_abs_error": 0.02792350101562825,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 3,
+      "step": 0,
+      "fp32_token": 8586,
+      "hf_bf16": {
+        "max_abs_error": 0.22691583633422852,
+        "mean_abs_error": 0.03635417020746308,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.28659820556640625,
+        "mean_abs_error": 0.03563377319160336,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2523064613342285,
+        "mean_abs_error": 0.02905552589149584,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 3,
+      "step": 1,
+      "fp32_token": 527,
+      "hf_bf16": {
+        "max_abs_error": 0.19855475425720215,
+        "mean_abs_error": 0.03958731764935523,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.21495342254638672,
+        "mean_abs_error": 0.049072301054324356,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.15287601947784424,
+        "mean_abs_error": 0.025958636509641,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 3,
+      "step": 2,
+      "fp32_token": 4330,
+      "hf_bf16": {
+        "max_abs_error": 0.1562509536743164,
+        "mean_abs_error": 0.027894813262303537,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1514301300048828,
+        "mean_abs_error": 0.028507209187763893,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1402759552001953,
+        "mean_abs_error": 0.021799635675483885,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 4,
+      "step": 0,
+      "fp32_token": 10869,
+      "hf_bf16": {
+        "max_abs_error": 0.2587461471557617,
+        "mean_abs_error": 0.08870324577305846,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.30109500885009766,
+        "mean_abs_error": 0.05627158105187141,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2541465759277344,
+        "mean_abs_error": 0.0788356133770886,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 4,
+      "step": 1,
+      "fp32_token": 1080,
+      "hf_bf16": {
+        "max_abs_error": 0.23083233833312988,
+        "mean_abs_error": 0.03325421698721397,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2157806158065796,
+        "mean_abs_error": 0.031200510411831864,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.24829483032226562,
+        "mean_abs_error": 0.03523310934165084,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 4,
+      "step": 2,
+      "fp32_token": 3916,
+      "hf_bf16": {
+        "max_abs_error": 0.2088128924369812,
+        "mean_abs_error": 0.03496335014253469,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2196674346923828,
+        "mean_abs_error": 0.02667718026258991,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1630535125732422,
+        "mean_abs_error": 0.0275521656458985,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 5,
+      "step": 0,
+      "fp32_token": 334,
+      "hf_bf16": {
+        "max_abs_error": 0.22326421737670898,
+        "mean_abs_error": 0.025314695019203613,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.16370630264282227,
+        "mean_abs_error": 0.029335054833698273,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1609344482421875,
+        "mean_abs_error": 0.02570369680849078,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 5,
+      "step": 1,
+      "fp32_token": 95880,
+      "hf_bf16": {
+        "max_abs_error": 0.17249011993408203,
+        "mean_abs_error": 0.03116253007420254,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.15307998657226562,
+        "mean_abs_error": 0.0205306767838593,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.14568471908569336,
+        "mean_abs_error": 0.023687062877423906,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 5,
+      "step": 2,
+      "fp32_token": 426,
+      "hf_bf16": {
+        "max_abs_error": 0.17440414428710938,
+        "mean_abs_error": 0.029888914481492966,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.15281498432159424,
+        "mean_abs_error": 0.01904244532582918,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.16751790046691895,
+        "mean_abs_error": 0.033834913526314306,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 6,
+      "step": 0,
+      "fp32_token": 644,
+      "hf_bf16": {
+        "max_abs_error": 0.19370228052139282,
+        "mean_abs_error": 0.04248198528426463,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.20392584800720215,
+        "mean_abs_error": 0.04141919939007755,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.22267723083496094,
+        "mean_abs_error": 0.04581520710179504,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 6,
+      "step": 1,
+      "fp32_token": 356,
+      "hf_bf16": {
+        "max_abs_error": 0.15289932489395142,
+        "mean_abs_error": 0.026724256030529015,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.13343048095703125,
+        "mean_abs_error": 0.026773249507367477,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.16284441947937012,
+        "mean_abs_error": 0.031035326772917596,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 6,
+      "step": 2,
+      "fp32_token": 23240,
+      "hf_bf16": {
+        "max_abs_error": 0.16800594329833984,
+        "mean_abs_error": 0.024859710729589403,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.16655659675598145,
+        "mean_abs_error": 0.025965508233958916,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1528759002685547,
+        "mean_abs_error": 0.02602552557488422,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 7,
+      "step": 0,
+      "fp32_token": 791,
+      "hf_bf16": {
+        "max_abs_error": 0.2896881103515625,
+        "mean_abs_error": 0.03557246778543273,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.20562660694122314,
+        "mean_abs_error": 0.03243686928703801,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.27245616912841797,
+        "mean_abs_error": 0.062058259087508755,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 7,
+      "step": 1,
+      "fp32_token": 17276,
+      "hf_bf16": {
+        "max_abs_error": 0.24448776245117188,
+        "mean_abs_error": 0.03727471764801147,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.19405746459960938,
+        "mean_abs_error": 0.04042781008617881,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.20815324783325195,
+        "mean_abs_error": 0.04062682791000642,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 7,
+      "step": 2,
+      "fp32_token": 15204,
+      "hf_bf16": {
+        "max_abs_error": 0.16339373588562012,
+        "mean_abs_error": 0.026625845067938716,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1754474639892578,
+        "mean_abs_error": 0.023999028691792854,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.17013704776763916,
+        "mean_abs_error": 0.027508794223114072,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 8,
+      "step": 0,
+      "fp32_token": 32,
+      "hf_bf16": {
+        "max_abs_error": 0.3280651569366455,
+        "mean_abs_error": 0.0355121301353594,
+        "outside_fixed_tolerance": 2,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2030651569366455,
+        "mean_abs_error": 0.02731536149481607,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2378225326538086,
+        "mean_abs_error": 0.02733606131236857,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 8,
+      "step": 1,
+      "fp32_token": 1401,
+      "hf_bf16": {
+        "max_abs_error": 0.2079000473022461,
+        "mean_abs_error": 0.026030697525826752,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.21087834239006042,
+        "mean_abs_error": 0.04791407239262155,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1793365478515625,
+        "mean_abs_error": 0.03914023021251979,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 8,
+      "step": 2,
+      "fp32_token": 19625,
+      "hf_bf16": {
+        "max_abs_error": 0.17821574211120605,
+        "mean_abs_error": 0.026823905330432947,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.18497157096862793,
+        "mean_abs_error": 0.025624382898547016,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.20646023750305176,
+        "mean_abs_error": 0.025184396202764296,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 9,
+      "step": 0,
+      "fp32_token": 32,
+      "hf_bf16": {
+        "max_abs_error": 0.26097679138183594,
+        "mean_abs_error": 0.05672231555630326,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.25013160705566406,
+        "mean_abs_error": 0.03009881322025117,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.22553443908691406,
+        "mean_abs_error": 0.030068402200950747,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 9,
+      "step": 1,
+      "fp32_token": 5409,
+      "hf_bf16": {
+        "max_abs_error": 0.23035287857055664,
+        "mean_abs_error": 0.04519374770046228,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.20646095275878906,
+        "mean_abs_error": 0.04178613532522666,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.3738260269165039,
+        "mean_abs_error": 0.04197289772849774,
+        "outside_fixed_tolerance": 56,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 9,
+      "step": 2,
+      "fp32_token": 12862,
+      "hf_bf16": {
+        "max_abs_error": 0.21885943412780762,
+        "mean_abs_error": 0.03238399680706202,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.22667193412780762,
+        "mean_abs_error": 0.03394242864080747,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2192704677581787,
+        "mean_abs_error": 0.03274809653573798,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 10,
+      "step": 0,
+      "fp32_token": 32,
+      "hf_bf16": {
+        "max_abs_error": 0.23451828956604004,
+        "mean_abs_error": 0.02673280954405925,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2286713719367981,
+        "mean_abs_error": 0.04518296680438863,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2037811279296875,
+        "mean_abs_error": 0.02578926247586064,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 10,
+      "step": 1,
+      "fp32_token": 2329,
+      "hf_bf16": {
+        "max_abs_error": 0.21668052673339844,
+        "mean_abs_error": 0.03809290324226709,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1915532350540161,
+        "mean_abs_error": 0.030429698088152442,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1761023998260498,
+        "mean_abs_error": 0.02624656896911117,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 10,
+      "step": 2,
+      "fp32_token": 17137,
+      "hf_bf16": {
+        "max_abs_error": 0.32306981086730957,
+        "mean_abs_error": 0.04025834233269092,
+        "outside_fixed_tolerance": 3,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.26985979080200195,
+        "mean_abs_error": 0.03471525130454663,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2816762924194336,
+        "mean_abs_error": 0.03294160483454255,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 11,
+      "step": 0,
+      "fp32_token": 8586,
+      "hf_bf16": {
+        "max_abs_error": 0.22237586975097656,
+        "mean_abs_error": 0.028475898340575748,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.16565895080566406,
+        "mean_abs_error": 0.03297971399454086,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2146744728088379,
+        "mean_abs_error": 0.05156422657298704,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 11,
+      "step": 1,
+      "fp32_token": 527,
+      "hf_bf16": {
+        "max_abs_error": 0.33669042587280273,
+        "mean_abs_error": 0.07345469688505567,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.21169042587280273,
+        "mean_abs_error": 0.025444095686410123,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.27419042587280273,
+        "mean_abs_error": 0.046457889613361066,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 11,
+      "step": 2,
+      "fp32_token": 2380,
+      "hf_bf16": {
+        "max_abs_error": 0.16030120849609375,
+        "mean_abs_error": 0.0226876962700038,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.17936134338378906,
+        "mean_abs_error": 0.03283586565614492,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1824188232421875,
+        "mean_abs_error": 0.022647923389958597,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 12,
+      "step": 0,
+      "fp32_token": 2170,
+      "hf_bf16": {
+        "max_abs_error": 0.23502779006958008,
+        "mean_abs_error": 0.033487713796082196,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.17118075489997864,
+        "mean_abs_error": 0.028127415775698553,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1479930877685547,
+        "mean_abs_error": 0.026221438801361522,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 12,
+      "step": 1,
+      "fp32_token": 264,
+      "hf_bf16": {
+        "max_abs_error": 0.16072535514831543,
+        "mean_abs_error": 0.029157078471915433,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.17629146575927734,
+        "mean_abs_error": 0.02326359600740756,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.24592804908752441,
+        "mean_abs_error": 0.06710865701918914,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 12,
+      "step": 2,
+      "fp32_token": 502,
+      "hf_bf16": {
+        "max_abs_error": 0.20305132865905762,
+        "mean_abs_error": 0.052112488986442364,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.15982532501220703,
+        "mean_abs_error": 0.02871659544916747,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.19563817977905273,
+        "mean_abs_error": 0.03990133021993724,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 13,
+      "step": 0,
+      "fp32_token": 4139,
+      "hf_bf16": {
+        "max_abs_error": 0.23639392852783203,
+        "mean_abs_error": 0.06497248371129162,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.3538789749145508,
+        "mean_abs_error": 0.05032404312442666,
+        "outside_fixed_tolerance": 3,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.3304414749145508,
+        "mean_abs_error": 0.039804732831724324,
+        "outside_fixed_tolerance": 3,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 13,
+      "step": 1,
+      "fp32_token": 11821,
+      "hf_bf16": {
+        "max_abs_error": 0.29630395770072937,
+        "mean_abs_error": 0.04362580175814196,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.30014896392822266,
+        "mean_abs_error": 0.04081565026636398,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2945261001586914,
+        "mean_abs_error": 0.04593276040700702,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 13,
+      "step": 2,
+      "fp32_token": 11,
+      "hf_bf16": {
+        "max_abs_error": 0.25308847427368164,
+        "mean_abs_error": 0.031585146221130095,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.24902820587158203,
+        "mean_abs_error": 0.036040868014822196,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.282181978225708,
+        "mean_abs_error": 0.055391734727542614,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 14,
+      "step": 0,
+      "fp32_token": 38,
+      "hf_bf16": {
+        "max_abs_error": 0.13132381439208984,
+        "mean_abs_error": 0.031328308544639395,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.17531681060791016,
+        "mean_abs_error": 0.04311183409497212,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.14491701126098633,
+        "mean_abs_error": 0.026533114804724554,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 14,
+      "step": 1,
+      "fp32_token": 10516,
+      "hf_bf16": {
+        "max_abs_error": 0.16019678115844727,
+        "mean_abs_error": 0.02396095771295578,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.12732470035552979,
+        "mean_abs_error": 0.020366084091890484,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1227421760559082,
+        "mean_abs_error": 0.020208699498818202,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 14,
+      "step": 2,
+      "fp32_token": 287,
+      "hf_bf16": {
+        "max_abs_error": 0.2139883041381836,
+        "mean_abs_error": 0.07843164074323661,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.20062637329101562,
+        "mean_abs_error": 0.060926076422058356,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.20894187688827515,
+        "mean_abs_error": 0.05753780925104315,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 15,
+      "step": 0,
+      "fp32_token": 38036,
+      "hf_bf16": {
+        "max_abs_error": 0.2444291114807129,
+        "mean_abs_error": 0.04536139989972808,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.26027727127075195,
+        "mean_abs_error": 0.02994793948494112,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.29152727127075195,
+        "mean_abs_error": 0.03287046798812774,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 15,
+      "step": 1,
+      "fp32_token": 661,
+      "hf_bf16": {
+        "max_abs_error": 0.22222447395324707,
+        "mean_abs_error": 0.03184242191967999,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.19494307041168213,
+        "mean_abs_error": 0.03092157252227233,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.18348026275634766,
+        "mean_abs_error": 0.02913113554824374,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 15,
+      "step": 2,
+      "fp32_token": 12661,
+      "hf_bf16": {
+        "max_abs_error": 0.20867538452148438,
+        "mean_abs_error": 0.02973411173612937,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2186107635498047,
+        "mean_abs_error": 0.029832326106498476,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1830129623413086,
+        "mean_abs_error": 0.029833753810005314,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 16,
+      "step": 0,
+      "fp32_token": 644,
+      "hf_bf16": {
+        "max_abs_error": 0.3059043884277344,
+        "mean_abs_error": 0.02391690903355111,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.33677786588668823,
+        "mean_abs_error": 0.036228335071380666,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1826329231262207,
+        "mean_abs_error": 0.055152347339435706,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 16,
+      "step": 1,
+      "fp32_token": 15638,
+      "hf_bf16": {
+        "max_abs_error": 0.2994862198829651,
+        "mean_abs_error": 0.12601839990739988,
+        "outside_fixed_tolerance": 9,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2603495121002197,
+        "mean_abs_error": 0.10667432838669925,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.19333624839782715,
+        "mean_abs_error": 0.04317112377417314,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 16,
+      "step": 2,
+      "fp32_token": 15840,
+      "hf_bf16": {
+        "max_abs_error": 0.31635475158691406,
+        "mean_abs_error": 0.05622542834909379,
+        "outside_fixed_tolerance": 2,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.22166728973388672,
+        "mean_abs_error": 0.045461718755035976,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.21795368194580078,
+        "mean_abs_error": 0.03311287998063225,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 17,
+      "step": 0,
+      "fp32_token": 32999,
+      "hf_bf16": {
+        "max_abs_error": 0.2016458511352539,
+        "mean_abs_error": 0.04058980192096129,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1963188648223877,
+        "mean_abs_error": 0.03001743761345999,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.24767827987670898,
+        "mean_abs_error": 0.02778166695817433,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 17,
+      "step": 1,
+      "fp32_token": 1646,
+      "hf_bf16": {
+        "max_abs_error": 0.44322705268859863,
+        "mean_abs_error": 0.15139179804839636,
+        "outside_fixed_tolerance": 3494,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.41067981719970703,
+        "mean_abs_error": 0.09837553468395764,
+        "outside_fixed_tolerance": 494,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.470792293548584,
+        "mean_abs_error": 0.11282049599807699,
+        "outside_fixed_tolerance": 763,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 17,
+      "step": 2,
+      "fp32_token": 14661,
+      "hf_bf16": {
+        "max_abs_error": 0.3971405029296875,
+        "mean_abs_error": 0.04675701011142237,
+        "outside_fixed_tolerance": 5,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.3392505645751953,
+        "mean_abs_error": 0.04696635585099932,
+        "outside_fixed_tolerance": 8,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.3033905029296875,
+        "mean_abs_error": 0.036609273198616746,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 18,
+      "step": 0,
+      "fp32_token": 791,
+      "hf_bf16": {
+        "max_abs_error": 0.2291431427001953,
+        "mean_abs_error": 0.026148635990317713,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.19062423706054688,
+        "mean_abs_error": 0.025035742649094233,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.16118717193603516,
+        "mean_abs_error": 0.022218561315866737,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 18,
+      "step": 1,
+      "fp32_token": 1595,
+      "hf_bf16": {
+        "max_abs_error": 0.1497821807861328,
+        "mean_abs_error": 0.02315697439115468,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2113180160522461,
+        "mean_abs_error": 0.038989735210888686,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.17344880104064941,
+        "mean_abs_error": 0.02787827435811945,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 18,
+      "step": 2,
+      "fp32_token": 1872,
+      "hf_bf16": {
+        "max_abs_error": 0.1400318145751953,
+        "mean_abs_error": 0.022687750743021685,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.17303085327148438,
+        "mean_abs_error": 0.03125907827999179,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.1400318145751953,
+        "mean_abs_error": 0.02331064336652265,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 19,
+      "step": 0,
+      "fp32_token": 334,
+      "hf_bf16": {
+        "max_abs_error": 0.2820749282836914,
+        "mean_abs_error": 0.043379360237241905,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.3046531677246094,
+        "mean_abs_error": 0.05143294390147199,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2508659362792969,
+        "mean_abs_error": 0.047683885712078385,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 19,
+      "step": 1,
+      "fp32_token": 6998,
+      "hf_bf16": {
+        "max_abs_error": 0.16503584384918213,
+        "mean_abs_error": 0.02614857411054925,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.21961307525634766,
+        "mean_abs_error": 0.029627465913782108,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.18836307525634766,
+        "mean_abs_error": 0.026983536153915803,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 19,
+      "step": 2,
+      "fp32_token": 23563,
+      "hf_bf16": {
+        "max_abs_error": 0.16714942455291748,
+        "mean_abs_error": 0.026781720448770523,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.18518924713134766,
+        "mean_abs_error": 0.029531945783260117,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.16315555572509766,
+        "mean_abs_error": 0.026196432730718377,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 20,
+      "step": 0,
+      "fp32_token": 9906,
+      "hf_bf16": {
+        "max_abs_error": 0.30084800720214844,
+        "mean_abs_error": 0.038943929308294614,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.26409912109375,
+        "mean_abs_error": 0.04253105319054781,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.26377320289611816,
+        "mean_abs_error": 0.03622809523679274,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 20,
+      "step": 1,
+      "fp32_token": 13,
+      "hf_bf16": {
+        "max_abs_error": 0.3299274444580078,
+        "mean_abs_error": 0.04403818042563928,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2800168991088867,
+        "mean_abs_error": 0.038993933301670204,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.3325529098510742,
+        "mean_abs_error": 0.05148141856345152,
+        "outside_fixed_tolerance": 2,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 20,
+      "step": 2,
+      "fp32_token": 2650,
+      "hf_bf16": {
+        "max_abs_error": 0.2291426658630371,
+        "mean_abs_error": 0.050669545451299515,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2247476577758789,
+        "mean_abs_error": 0.03164199179001459,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.2615776062011719,
+        "mean_abs_error": 0.044212913496116314,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 21,
+      "step": 0,
+      "fp32_token": 334,
+      "hf_bf16": {
+        "max_abs_error": 0.2431926727294922,
+        "mean_abs_error": 0.054256233052001335,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.17727279663085938,
+        "mean_abs_error": 0.02594604128426217,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.22506332397460938,
+        "mean_abs_error": 0.03562144148343,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 21,
+      "step": 1,
+      "fp32_token": 2878,
+      "hf_bf16": {
+        "max_abs_error": 0.13719654083251953,
+        "mean_abs_error": 0.022512126939850833,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.1602325439453125,
+        "mean_abs_error": 0.022425279669564018,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.13343966007232666,
+        "mean_abs_error": 0.019512055418035853,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 21,
+      "step": 2,
+      "fp32_token": 291,
+      "hf_bf16": {
+        "max_abs_error": 0.18309879302978516,
+        "mean_abs_error": 0.02842639823690612,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.21011137962341309,
+        "mean_abs_error": 0.02705975858129941,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.17441129684448242,
+        "mean_abs_error": 0.026195496433625273,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 22,
+      "step": 0,
+      "fp32_token": 32,
+      "hf_bf16": {
+        "max_abs_error": 0.28786134719848633,
+        "mean_abs_error": 0.03583933082215177,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.3530576229095459,
+        "mean_abs_error": 0.03472923157947415,
+        "outside_fixed_tolerance": 4,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.25961941480636597,
+        "mean_abs_error": 0.04160802666405299,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 22,
+      "step": 1,
+      "fp32_token": 7102,
+      "hf_bf16": {
+        "max_abs_error": 0.3861970901489258,
+        "mean_abs_error": 0.03615936647607766,
+        "outside_fixed_tolerance": 34,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.20165324211120605,
+        "mean_abs_error": 0.0271143530638486,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.30721330642700195,
+        "mean_abs_error": 0.03119344683927521,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 22,
+      "step": 2,
+      "fp32_token": 3044,
+      "hf_bf16": {
+        "max_abs_error": 0.15913677215576172,
+        "mean_abs_error": 0.026084211770229123,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.16729211807250977,
+        "mean_abs_error": 0.03059927070632862,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.18967700004577637,
+        "mean_abs_error": 0.0277338545749731,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 23,
+      "step": 0,
+      "fp32_token": 20811,
+      "hf_bf16": {
+        "max_abs_error": 0.2472292184829712,
+        "mean_abs_error": 0.07475363235558061,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2697746753692627,
+        "mean_abs_error": 0.051483946888896494,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.29767483472824097,
+        "mean_abs_error": 0.05732382517449159,
+        "outside_fixed_tolerance": 1,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 23,
+      "step": 1,
+      "fp32_token": 9574,
+      "hf_bf16": {
+        "max_abs_error": 0.17386841773986816,
+        "mean_abs_error": 0.03304143986605924,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.17396283149719238,
+        "mean_abs_error": 0.02635481671104626,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.21142292022705078,
+        "mean_abs_error": 0.03154209070494389,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    },
+    {
+      "id": 23,
+      "step": 2,
+      "fp32_token": 1950,
+      "hf_bf16": {
+        "max_abs_error": 0.23711204528808594,
+        "mean_abs_error": 0.031260058072527144,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "baseline": {
+        "max_abs_error": 0.2378932237625122,
+        "mean_abs_error": 0.03802229559411269,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      },
+      "optimized": {
+        "max_abs_error": 0.26146674156188965,
+        "mean_abs_error": 0.037326642939613616,
+        "outside_fixed_tolerance": 0,
+        "token_matches_fp32": true
+      }
+    }
+  ],
+  "reference": "Hugging Face eager attention, FP32 weights and activations, CPU"
+}

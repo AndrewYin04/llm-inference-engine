@@ -1,0 +1,5 @@
+==PROF== Connected to process 1339788 (/home/agent/school/llm-inference-engine/build-suite-sm75/kernel_bench)
+==ERROR== ERR_NVGPUCTRPERM - The user does not have permission to access NVIDIA GPU Performance Counters on the target device 0. For instructions on enabling permissions and to get more information see https://developer.nvidia.com/ERR_NVGPUCTRPERM
+ran every kernel variant once
+==PROF== Disconnected from process 1339788
+GPU performance counters need administrator permission on this machine

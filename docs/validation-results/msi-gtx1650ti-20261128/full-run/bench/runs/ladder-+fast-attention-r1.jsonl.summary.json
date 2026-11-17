@@ -1,0 +1,68 @@
+{
+  "batch_size": 16,
+  "batch_timeout_ms": null,
+  "decode_ms": 35699.86558399999,
+  "decode_steps": 420,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 45886.280661,
+  "engine": {
+    "attention": "fast",
+    "cuda_graphs": false,
+    "fused_norm": false,
+    "gemm": "separate",
+    "op_timing": false,
+    "output": "gpu"
+  },
+  "executor_busy_fraction": 0.9999331652956869,
+  "executor_idle_ms": 3.066796000006434,
+  "gpu_busy_ms": 45877.85065841675,
+  "gpu_decode": {
+    "calls": 420,
+    "gpu_ms": 35695.446994781494,
+    "op_ms": {},
+    "rows": 5507
+  },
+  "gpu_prefill": {
+    "calls": 64,
+    "gpu_ms": 10182.403663635254,
+    "op_ms": {},
+    "rows": 7229
+  },
+  "host_overhead_ms": 5.363206583242572,
+  "ignore_eos": true,
+  "load_ms": 1174.200884,
+  "mean_decode_batch": 13.111904761904762,
+  "model_dir": "/home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 5571,
+  "p95_total_ms": 43796.251246,
+  "prefill": "serial",
+  "prefill_calls": 64,
+  "prefill_ms": 10183.348280999997,
+  "queue_ms": {
+    "max": 34526.872397,
+    "mean": 14424.472245671872,
+    "p50": 13374.051204,
+    "p95": 29996.513899,
+    "p99": 34526.872397
+  },
+  "requests": 64,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 0.8194940476190476,
+  "status": "completed",
+  "tokens_per_second": 121.40883766887964,
+  "total_ms": {
+    "max": 45886.263259,
+    "mean": 23918.48880575,
+    "p50": 24622.94003,
+    "p95": 43796.251246,
+    "p99": 45886.263259
+  },
+  "ttft_ms": {
+    "max": 34598.302636,
+    "mean": 14583.587062562503,
+    "p50": 13447.38521,
+    "p95": 30343.354076,
+    "p99": 34598.302636
+  },
+  "warmup_ms": 5290.990661
+}
