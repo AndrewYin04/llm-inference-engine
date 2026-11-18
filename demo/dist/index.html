@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101412">
+  <meta name="description" content="Explore recorded GH200 inference, measured CUDA attention, and the mechanics of continuous batching.">
+  <title>Inference Observatory · The Transformers</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="data.js"></script>
+  <script defer src="core.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to demo</a>
+<header class="topbar">
+  <a class="brand" href="#replay" aria-label="Inference Observatory home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>THE TRANSFORMERS<span class="brand-sub">INFERENCE OBSERVATORY</span></span></a>
+  <div class="top-meta"><span class="hardware"><span class="status-dot"></span>VISTA / GH200</span><span class="course">ECE 379K</span><button class="icon-button" id="present" type="button" aria-label="Enter presentation mode" title="Presentation mode">⤢</button></div>
+</header>
+<div class="navigation-wrap"><nav class="navigation" aria-label="Demo views">
+  <button class="nav-button selected" data-view="replay" type="button" aria-current="page"><span class="nav-index">01</span> Execution replay</button>
+  <button class="nav-button" data-view="attention" type="button"><span class="nav-index">02</span> Attention lab</button>
+  <button class="nav-button" data-view="scheduler" type="button"><span class="nav-index">03</span> Batching sandbox</button>
+  <button class="nav-button" data-view="evidence" type="button"><span class="nav-index">04</span> Evidence</button>
+</nav><div class="navigation-label">A SYSTEMS PROJECT, MADE VISIBLE</div></div>
+<main id="main">
+<section id="view-replay" class="view">
+  <div class="section-heading"><div><div class="eyebrow">FROM WEIGHTS TO WORDS</div><h1>Where fixed batching leaves slots idle</h1><p class="lead">Follow the recorded request timings from Rayaan’s Vista run.</p></div><div class="heading-actions"><span class="badge amber">Recorded run</span><button class="button secondary" id="open-architecture" type="button" aria-haspopup="dialog">How inference works</button><button class="quiet-button" id="about-replay" type="button">About this replay ↗</button></div></div>
+  <div class="metric-grid">
+    <div class="metric"><span class="metric-label">RECORDED THROUGHPUT</span><div class="metric-value"><span id="throughput">—</span><small>tok/s</small></div><span class="metric-context">One smoke run · no warmup control</span></div>
+    <div class="metric"><span class="metric-label">PROCESSING TIME</span><div class="metric-value"><span id="elapsed">—</span><small>ms</small></div><span class="metric-context">Model loading measured separately</span></div>
+    <div class="metric"><span class="metric-label">GENERATED OUTPUT</span><div class="metric-value"><span id="total-tokens">—</span><small>tokens</small></div><span class="metric-context" id="request-count"></span></div>
+    <div class="metric"><span class="metric-label">INFERENCE CONFIGURATION</span><div class="metric-value metric-word">1B <small>BF16</small></div><span class="metric-context" id="run-config"></span></div>
+  </div>
+  <div class="replay-layout">
+    <div class="replay-main">
+      <section class="panel execution-panel" aria-labelledby="timeline-title">
+        <div class="panel-heading"><div><span class="eyebrow">THE EXECUTION WINDOW</span><h2 id="timeline-title">Recorded request timeline</h2></div><span class="tiny-badge">Fixed batching</span></div>
+        <div class="player"><button id="play-replay" class="button primary" type="button">▶ Replay run</button><button id="reset-replay" class="button secondary" type="button" aria-label="Return replay to start">↺</button><button id="idle-event" class="button secondary" type="button" hidden>Show idle slots</button><button id="next-event" class="quiet-button" type="button">Next event →</button><label class="speed-label">Speed<select id="replay-speed"><option value="0.05">0.05× · presentation</option><option value="0.25">0.25×</option><option value="1">1× · recorded pace</option></select></label></div>
+        <div class="time-readout"><span class="mono" id="replay-time">—</span><span id="replay-state" aria-live="polite">Replay ready</span></div>
+        <label class="visually-hidden" for="replay-scrubber">Recorded time in milliseconds</label><input id="replay-scrubber" type="range" min="0" max="521" step="0.01" value="521">
+        <div class="idle-insight"><p id="idle-insight" hidden></p><button class="button secondary" id="compare-workload" type="button">Compare scheduling policies ↗</button></div>
+        <div class="timeline-controls"><label>Timeline scale <select id="timeline-zoom"><option value="full">Full run</option><option value="handoff">Zoom: Request 2 prefill</option></select></label><span id="timeline-window" class="mono"></span></div>
+        <div class="timeline" id="request-timeline"></div>
+        <div class="legend"><span><i class="legend-mark queued"></i>Queued</span><span><i class="legend-mark prefill"></i>Measured prefill call</span><span><i class="legend-mark active"></i>Decode</span><span><i class="legend-mark completed"></i>Completed</span><span id="idle-legend" hidden><i class="legend-mark held"></i>Slot free, next group waits</span></div>
+        <div id="prefill-timing-note" class="notice timing-note"></div>
+        <p class="fine-print">Phases reconstructed from request timings. “Decode” includes waiting between decode steps. No per-token timestamps were recorded.</p>
+      </section>
+      <section class="responses-section" aria-labelledby="responses-title"><div class="section-inline-heading"><h2 id="responses-title">Generated responses</h2><span id="response-context" class="muted"></span></div><div id="responses"></div></section>
+    </div>
+    <aside class="replay-sidebar">
+      <section class="panel occupancy-panel"><div class="panel-heading"><h2>Batch occupancy</h2><span class="mono" id="occupancy-count"></span></div><div id="batch-slots"></div><div class="occupancy-foot"><span>Run capacity</span><strong id="run-capacity"></strong></div><div class="occupancy-foot"><span>Engine capacity</span><strong>16 requests</strong></div><p class="fine-print">Logical request slots reconstructed from the recorded fixed groups.</p></section>
+      <section class="panel queue-panel"><div class="panel-heading"><h2>Waiting room</h2><span class="counter" id="queue-count">0</span></div><div id="waiting-requests"></div></section>
+
+      <div class="run-caption"><span class="status-dot"></span><span>Recorded on TACC Vista<br><strong>November 10, 2026</strong></span></div>
+    </aside>
+  </div>
+</section>
+<section id="view-attention" class="view" hidden>
+  <div class="section-heading"><div><div class="eyebrow">TU’S CUDA COMPONENT</div><h1>Where the time goes<span class="orange">.</span></h1><p class="lead">Validated cache writes. Measured attention. A baseline for the next optimization.</p></div><span class="badge green">6 / 6 cases passed</span></div>
+  <div class="metric-grid"><div class="metric"><span class="metric-label">CACHE ISOLATION</span><div class="metric-value">0 <small>mismatches</small></div><span class="metric-context">Full 1 GiB checked in every case</span></div><div class="metric"><span class="metric-label">NUMERICAL CORRECTNESS</span><div class="metric-value">0 <small>outside tolerance</small></div><span class="metric-context">Independent scalar CPU reference</span></div><div class="metric"><span class="metric-label">MEMCHECK</span><div class="metric-value metric-word">Clean</div><span class="metric-context">Compute Sanitizer · 0 errors</span></div><div class="metric"><span class="metric-label">MEASUREMENT PROTOCOL</span><div class="metric-value">20 <small>repetitions</small></div><span class="metric-context">3 warmups · resident device buffers</span></div></div>
+  <div class="lab-layout"><section class="panel"><div class="panel-heading"><div><span class="eyebrow">SINGLE-REQUEST SCALING</span><h2>More history. More attention work.</h2></div><span class="tiny-badge">Measured</span></div><div id="attention-chart" class="chart-container"></div><p class="fine-print">Four measured context lengths. Connected points guide the eye; this is one run, without uncertainty intervals.</p></section><section class="panel case-detail" id="case-detail"></section></div>
+  <section class="panel case-table-panel"><div class="panel-heading"><h2>Inspect the six test cases</h2><span class="muted">Select a case to examine its batch</span></div><div class="table-scroll"><table><thead><tr><th>Case</th><th>Requests</th><th>Context</th><th>Attention</th><th>KV append</th><th>Max error</th></tr></thead><tbody id="attention-cases"></tbody></table></div></section>
+  <div class="notice"><strong>Separate component study.</strong> These results use a fixed 1 GiB cache on <code>feature/tu-attention-checkpoint</code>. Rayaan’s scheduling replay comes from a separate run. This is baseline validation, not a measured optimization speedup.</div>
+</section>
+<section id="view-scheduler" class="view" hidden>
+  <div class="section-heading"><div><div class="eyebrow">MAKE THE SCHEDULING DECISION VISIBLE</div><h1>Don’t wait for the longest<span class="orange">.</span></h1><p class="lead">Step through the same requests under two admission policies.</p></div><span class="badge amber">Illustrative simulation</span></div>
+  <div class="simulation-controls"><label>Workload<select id="sim-workload"><option id="recorded-workload" value="recorded" hidden>Recorded output lengths</option><option value="mixed" selected>Mixed output lengths</option><option value="uniform">Uniform output lengths</option><option value="tail">One long request</option></select></label><label>Batch capacity<select id="sim-capacity"><option value="2">2 slots</option><option value="4" selected>4 slots</option><option value="8">8 slots</option></select></label><div class="sim-player"><button id="sim-play" class="button primary" type="button">▶ Play illustration</button><button id="sim-step" class="button secondary" type="button">Next iteration →</button><button id="sim-reset" class="quiet-button" type="button">Reset</button></div></div>
+  <div class="simulation-context"><span id="sim-iteration" class="mono">Iteration 0</span><span>One output token per active request per iteration. All requests arrive together. Prefill and hardware costs omitted.</span></div>
+  <div class="policy-comparison"><section class="panel"><div class="panel-heading"><div><span class="eyebrow">BASELINE POLICY</span><h2>Fixed groups</h2></div><span class="tiny-badge">Implemented</span></div><div class="sim-summary" id="fixed-summary"></div><div class="sim-slots" id="fixed-sim-slots"></div><div class="sim-queue"><span class="eyebrow">WAITING REQUESTS</span><div id="fixed-sim-queue" class="queue-chips"></div></div><p id="fixed-message" class="policy-message"></p></section><section class="panel"><div class="panel-heading"><div><span class="eyebrow">NEXT ADMISSION POLICY</span><h2>Continuous replacement</h2></div><span class="tiny-badge">Planned</span></div><div class="sim-summary" id="continuous-summary"></div><div class="sim-slots" id="continuous-sim-slots"></div><div class="sim-queue"><span class="eyebrow">WAITING REQUESTS</span><div id="continuous-sim-queue" class="queue-chips"></div></div><p id="continuous-message" class="policy-message"></p></section></div>
+  <div class="workload-strip"><span class="eyebrow">REQUEST OUTPUT BUDGETS</span><div id="workload-budgets" class="queue-chips"></div></div><div class="notice"><strong>A mechanism, not a benchmark.</strong> This simulator explains slot replacement. It does not execute the model, predict GPU throughput, or establish a continuous-batching speedup.</div>
+</section>
+<section id="view-evidence" class="view" hidden>
+  <div class="section-heading"><div><div class="eyebrow">FOLLOW THE CLAIM TO ITS SOURCE</div><h1>Evidence, not inference<span class="orange">.</span></h1><p class="lead">Sources for the scheduling replay, text transcript, and attention checks.</p></div><button id="download-bundle" class="button secondary" type="button">↓ Download replay data</button></div>
+  <div id="evidence-records" class="evidence-grid"></div>
+  <section class="panel evidence-limits"><span class="eyebrow">WHAT THIS DEMO DOES NOT CLAIM</span><h2>A clear boundary around the results</h2><ul><li>This page replays recorded data. It has no live connection to a Vista GPU.</li><li>Continuous batching is illustrated, not yet measured in the committed engine.</li><li>Throughput comes from a single scheduling smoke run.</li><li>Component checks and sanitizer success cover exercised cases, not all possible inputs.</li></ul></section>
+  <section class="import-section"><div><h2>Bring another run</h2><p class="muted">Load an Observatory replay bundle locally. The file stays in your browser.</p></div><label class="button secondary file-label">Open replay bundle<input id="import-bundle" type="file" accept=".json,application/json"></label><p id="import-status" class="fine-print" role="status"></p></section>
+</section>
+</main>
+<footer><span>THE TRANSFORMERS <span class="footer-divider">/</span> ECE 379K · Fall 2026</span><span>Recorded evidence · No live GPU connection</span><button id="keyboard-help" class="quiet-button" type="button">Keyboard shortcuts</button></footer>
+<dialog id="about-dialog"><div class="dialog-heading"><h2>Reading this replay</h2><button id="close-dialog" class="icon-button" type="button" aria-label="Close">×</button></div><div id="dialog-content"></div></dialog>
+<dialog id="architecture-dialog" aria-labelledby="architecture-title">
+  <div class="dialog-heading"><div><span class="eyebrow">WHAT RUNS INSIDE A REQUEST</span><h2 id="architecture-title">From tokens to the next token</h2></div><form method="dialog"><button class="icon-button" aria-label="Close">×</button></form></div>
+  <p class="architecture-intro">Our engine runs Llama 3.2 1B Instruct, a decoder-only Transformer. Prefill and decode run the same model with different inputs.</p>
+  <ol class="model-flow" aria-label="Forward pass, in order">
+    <li><strong>Token IDs</strong><span>Look up embeddings</span></li>
+    <li class="model-layer"><strong>16 decoder layers</strong><span>Causal attention + KV cache, then feed-forward work</span></li>
+    <li><strong>Logits</strong><span>Score each possible next token</span></li>
+    <li><strong>Next token</strong><span>Pick the highest score</span></li>
+  </ol>
+  <div class="model-phases">
+    <section><h3>Prefill</h3><p>Process the prompt tokens together, populate the KV cache at each layer, and pick the first output token.</p></section>
+    <section><h3>Decode</h3><p>Feed the previous output token back in, append its new K/V, attend over that request’s cached history, and pick the next token. Repeat until EOS or the length limit.</p></section>
+  </div>
+  <p class="architecture-intro"><strong>Where our project fits:</strong> Tu’s work checks the cache writes and attention inside the layers. The scheduler sits outside the model and decides which requests share each decode step.</p>
+  <details class="architecture-reference"><summary>Compare with the original Transformer</summary>
+    <p>The original model has an encoder (left) and a decoder with cross-attention (right). Llama has neither a separate encoder nor encoder–decoder cross-attention.</p>
+    <figure><img src="assets/original-transformer.png" loading="lazy" alt="Original Transformer diagram: an encoder on the left sends representations to the decoder's cross-attention on the right."><figcaption>Figure 1 from Vaswani et al., <a href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noopener noreferrer">Attention Is All You Need</a> (2017). Image supplied for this demo.</figcaption></figure>
+  </details>
+</dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

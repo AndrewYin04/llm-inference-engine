@@ -13,7 +13,7 @@ output and stage times.
 | `env` | GPU, driver, clocks, toolchain, Git revision, model hashes | `env.log` |
 | `build` | Release build for `sm_90` | `build.log` |
 | `cpu`, `tsan` | Scheduler and queue tests; ThreadSanitizer, 5 runs | logs |
-| `contracts` | Slot isolation, 16-request capacity, admission during decode; original and optimized kernels | `contracts.log` |
+| `contracts` | Tu's attention fixture (both kernels against a CPU reference, all 1 GiB of cache checked); slot isolation, 16-request capacity, admission during decode; original and optimized kernels | `contracts.log`, `attention-fixture-*.json` |
 | `modes` | Each of 16 kernel/projection combinations against the original engine, with batched prefill, GPU and fused selection, and CUDA graph capture and replay | `modes.log` |
 | `kernel-ref` | Every original and optimized kernel against PyTorch tensors | `kernel-reference.json` |
 | `model-ref` | Whole model against Hugging Face BF16, original and optimized kernels | `model-reference-*.json` |
