@@ -63,7 +63,7 @@ cd "$WORK"
 git clone --branch feature/inference-baseline https://github.com/AndrewYin04/llm-inference-engine.git
 ```
 
-Use `feature/inference-baseline` for the shared baseline. Keep work on other features in your own branch.
+The code branch above is the newer fixed-cache implementation branch. Tu's checkpoint demo is on `feature/tu-attention-checkpoint`; see [its instructions](checkpoint-attention-demo.md) for switching to that branch. Check with the team if these are later merged or replaced.
 
 ## Request a GPU session
 
