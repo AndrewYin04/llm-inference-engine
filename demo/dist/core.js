@@ -69,9 +69,120 @@
   function makespan(budgets, capacity, continuous) {
     return simulate(budgets, capacity, continuous, budgets.reduce((a,b) => a+b, 0)).finishStep;
   }
+
+  // The engine logs admission and finish times, not slot numbers. Rebuild a
+  // deterministic assignment: at each admission the request takes the lowest
+  // free slot; a slot frees at its request's finish. At equal times, finishes
+  // are processed before admissions, and admissions go in request-id order.
+  function reconstructSlots(requests, capacity) {
+    if (!Number.isInteger(capacity) || capacity < 1) throw Error('Invalid slot capacity');
+    const events = [];
+    for (const r of requests) {
+      events.push({ t: r.admitted_ms, kind: 1, r });
+      events.push({ t: r.finished_ms, kind: 0, r });
+    }
+    events.sort((a, b) => a.t - b.t || a.kind - b.kind || a.r.id - b.r.id);
+    const free = Array.from({ length: capacity }, (_, i) => i), slotOf = new Map();
+    let peak = 0;
+    for (const e of events) {
+      if (e.kind === 0) {
+        if (!slotOf.has(e.r.id)) throw Error('Request finishes before admission');
+        free.push(slotOf.get(e.r.id)); free.sort((a, b) => a - b);
+      } else {
+        if (!free.length) throw Error('More requests in flight than slots');
+        slotOf.set(e.r.id, free.shift());
+        peak = Math.max(peak, capacity - free.length);
+      }
+    }
+    return { assignments: requests.map(r => ({ id: r.id, slot: slotOf.get(r.id), start: r.admitted_ms, end: r.finished_ms })), peak };
+  }
+  function measuredPhaseAt(r, time) {
+    if (time >= r.finished_ms) return 'completed';
+    if (time >= r.first_token_ms) return 'active';
+    if (time >= r.admitted_ms) return 'prefill';
+    return 'queued';
+  }
+  function measuredStats(requests, time) {
+    const out = { queued: 0, prefill: 0, active: 0, completed: 0, inSlots: 0, tokensCompleted: 0 };
+    for (const r of requests) {
+      const p = measuredPhaseAt(r, time);
+      out[p]++;
+      if (p === 'completed') out.tokensCompleted += r.output_token_count;
+    }
+    out.inSlots = out.prefill + out.active;
+    return out;
+  }
+  function ratio(numerator, denominator) {
+    return Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0 ? numerator / denominator : null;
+  }
+  // Fixed-vs-continuous ratios for one engine. Values above 1 favor continuous
+  // for throughput; values below 1 favor continuous for latency and steps.
+  function policyRatios(fixed, continuous) {
+    const f = fixed.summary, c = continuous.summary;
+    return {
+      throughput: ratio(c.tokens_per_second, f.tokens_per_second),
+      p95_latency: ratio(c.p95_total_ms, f.p95_total_ms),
+      p95_ttft: ratio(c.p95_ttft_ms, f.p95_ttft_ms),
+      decode_steps: ratio(c.decode_steps, f.decode_steps),
+      occupancy: ratio(c.slot_occupancy, f.slot_occupancy),
+    };
+  }
+  function findReplay(measured, policy, engine) {
+    return measured.replays.find(r => r.policy === policy && r.engine === engine) || null;
+  }
+  // cuBLASLt versus the custom weight-streaming GEMM, as two ladder rows that
+  // differ only in the GEMM. `+custom-gemm` replaces cuBLASLt in the row above
+  // it; `custom-gemm` swaps it into the last cumulative ("+") row before it.
+  function gemmComparison(rows) {
+    const lt = rows.findIndex(r => r.config === '+cublaslt');
+    const i = rows.findIndex(r => r.config === '+custom-gemm' || r.config === 'custom-gemm');
+    if (lt < 0 || i <= lt) return null;
+    let base = i - 1;
+    if (!rows[i].config.startsWith('+')) while (base > lt && !rows[base].config.startsWith('+')) base--;
+    const cublaslt = rows[base], custom = rows[i];
+    return { cublaslt, custom, winner: custom.tokens_per_second > cublaslt.tokens_per_second ? 'custom' : 'cublaslt' };
+  }
+  function validateMeasured(m, fail) {
+    const str = (v, max = 100000) => typeof v === 'string' && v.length < max;
+    const num = v => Number.isFinite(v) && v >= 0;
+    if (!m || !m.provenance || !str(m.provenance.run) || !str(m.provenance.device) || !Array.isArray(m.notes) || m.notes.some(n => !str(n))) fail();
+    if (!Array.isArray(m.replays) || m.replays.length < 1 || m.replays.length > 8) fail();
+    for (const policy of ['fixed', 'continuous']) for (const engine of ['original', 'optimized'])
+      if (m.replays.filter(r => r.policy === policy && r.engine === engine).length > 1) fail();
+    for (const rp of m.replays) {
+      if (!rp || !['fixed', 'continuous'].includes(rp.policy) || !['original', 'optimized'].includes(rp.engine) || !str(rp.config, 200) || !rp.summary) fail();
+      const s = rp.summary;
+      if (!Number.isInteger(s.batch_size) || s.batch_size < 1 || s.batch_size > 16 || !num(s.elapsed_ms) || s.elapsed_ms <= 0 ||
+          !['tokens_per_second', 'p95_total_ms', 'p95_ttft_ms', 'slot_occupancy'].every(k => num(s[k])) ||
+          !Number.isInteger(s.decode_steps) || s.decode_steps < 0 || !str(s.device, 200)) fail();
+      if (!Array.isArray(rp.requests) || !rp.requests.length || rp.requests.length > 256) fail();
+      const ids = new Set();
+      for (const r of rp.requests) {
+        if (!r || !Number.isSafeInteger(r.id) || ids.has(r.id) || !Number.isSafeInteger(r.output_token_count) || r.output_token_count < 0 ||
+            !['arrival_ms', 'admitted_ms', 'first_token_ms', 'finished_ms'].every(k => num(r[k])) ||
+            r.admitted_ms < r.arrival_ms || r.first_token_ms < r.admitted_ms || r.finished_ms < r.first_token_ms ||
+            r.finished_ms > s.elapsed_ms + 1) fail();
+        ids.add(r.id);
+      }
+      try { reconstructSlots(rp.requests, s.batch_size); } catch { fail(); }
+    }
+    if (!Array.isArray(m.ladders) || m.ladders.length > 8) fail();
+    for (const l of m.ladders) {
+      if (!l || !str(l.key, 50) || !str(l.label, 100) || !str(l.device, 200) || !Array.isArray(l.rows) || !l.rows.length || l.rows.length > 64) fail();
+      if (l.rows.some(r => !r || !str(r.config, 200) || !str(r.change, 500) || !num(r.tokens_per_second) || !Number.isInteger(r.slots))) fail();
+    }
+    if (m.load !== undefined && (!Array.isArray(m.load) || m.load.length > 64 || m.load.some(r => !r || !num(r.load) || !['fixed', 'continuous'].includes(r.policy) ||
+        !['tokens_per_second', 'p50_latency_s', 'p95_latency_s', 'p95_ttft_s'].every(k => num(r[k]))))) fail();
+    const k = m.kernel_bench;
+    if (k !== undefined && (!k || !str(k.device, 200) || !str(k.timing) || !Array.isArray(k.rows) || k.rows.length > 128 ||
+        k.rows.some(r => !r || !['decode', 'prefill'].includes(r.phase) || !Number.isInteger(r.rows) || !Number.isInteger(r.context) ||
+          !num(r.naive_us) || !num(r.fast_us) || !num(r.speedup) || typeof r.agrees !== 'boolean'))) fail();
+  }
   function validateBundle(bundle) {
     const fail = () => { throw Error('This file is not a compatible Observatory replay bundle.'); };
-    if (!bundle || bundle.schema_version !== 1 || !bundle.generation || !bundle.attention) fail();
+    if (!bundle || ![1, 2].includes(bundle.schema_version) || !bundle.generation || !bundle.attention) fail();
+    if (bundle.measured !== undefined && bundle.schema_version < 2) fail();
+    if (bundle.measured !== undefined) validateMeasured(bundle.measured, fail);
     const g = bundle.generation, a = bundle.attention;
     const strings = (obj, keys) => obj && keys.every(k => typeof obj[k] === 'string' && obj[k].length < 100000);
     if (!strings(g, ['operator','branch','evidence_commit','tested_source','cache_layout','model','precision','source_url']) ||
@@ -122,7 +233,8 @@
     }
     return bundle;
   }
-  const api = { phaseAt, outputCount, batchCapacity, fixedGroups, idleWindow, replayStats, simulate, makespan, validateBundle };
+  const api = { phaseAt, outputCount, batchCapacity, fixedGroups, idleWindow, replayStats, simulate, makespan,
+    reconstructSlots, measuredPhaseAt, measuredStats, policyRatios, findReplay, gemmComparison, validateBundle };
   root.ObservatoryCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

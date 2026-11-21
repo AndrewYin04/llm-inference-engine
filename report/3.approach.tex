@@ -68,13 +68,18 @@ launches 10 kernels instead of 16.
 \paragraph{Projections and output path (Rayaan).} Four projection modes:
 seven \texttt{cublasGemmEx} calls per layer; four calls on the concatenated
 weights; the four fused shapes through cuBLASLt, timing up to eight heuristic
-candidates per shape on first use and keeping the fastest; and a custom
+candidates on first use of each decode shape (at most 16 rows) and keeping the
+fastest, while prefill shapes, whose row counts rarely repeat, take the
+heuristic's first choice; and a custom
 weight-streaming kernel for decode batches of at most 16 rows, in which one
 warp per output column reads that weight row once with 16-byte loads and dots
 it with every batch row; larger batches fall back to cuBLASLt. For the output, the original copies all 128,256 logits
 per row to the CPU; the GPU mode runs an argmax kernel and copies one token,
 and the fused mode computes logits and argmax in one kernel without writing
-the 4~MB of logits.
+the 4~MB of logits. \texttt{--preset optimized} turns on every optimization
+and picks the projection kernel by compute capability: cuBLASLt from 8.0 on,
+where BF16 tensor cores exist, and the custom kernel below it; both use the
+separate argmax, which was faster on both GPUs we measured.
 
 \paragraph{Batch packing, streams, graphs (Andrew).} Token IDs, cache slots,
 positions, and the last-row index of each packed prompt go to the GPU in one
@@ -103,6 +108,9 @@ decode batch divided by slots), and decode steps.
 \item \textbf{Kernels:} every original and optimized kernel against PyTorch
 tensors built with Hugging Face's Llama modules (RMSNorm, Llama~3 RoPE at
 factors 8 and 32, eager attention up to 2,048 tokens, logits argmax).
+\item \textbf{Attention fixture:} Tu's model-free test runs both attention
+kernels on six batches against an independent scalar CPU reference and checks
+every element of the 1\,GiB cache for stray writes.
 \item \textbf{Executor contracts:} slot isolation and reuse, 16-request
 capacity, reordered batches, and admission of a request while another
 decodes; plus all 16 combinations of attention, norm, and projection modes
