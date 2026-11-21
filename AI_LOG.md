@@ -96,3 +96,20 @@ Andrew's laptop CPU. The tolerance criterion in the precision study was chosen
 after seeing the first measurement. The contributions section of the report
 lists the proposal's ownership; each member must confirm or correct it and
 review the code in their area, since an AI wrote it. No Vista run was made.
+
+Later on November 13–21, 2026, Andrew submitted three Vista jobs (1176854,
+1176902, 1177672) running `scripts/run_suite.sh`, archived their output in
+`docs/validation-results/vista-gh200-20261128/`, and Claude Code analyzed
+them. From the first run's results Claude made the contract and mode tests
+accept BF16 near ties under teacher forcing, limited cuBLASLt algorithm tuning
+to decode shapes, made `--preset optimized` choose projection kernels by
+compute capability with GPU argmax on both, and restructured the benchmark
+ladder; it validated each change on the GTX 1650 Ti before the next Vista job.
+It merged `feature/visual-demo` (including Tu's attention checkpoint), ported
+Tu's attention fixture to the current kernel signatures with a
+`--kernel naive|fast` option, and added it to the suite. A Claude subagent
+extended the Inference Observatory demo with the measured GH200 replays, the
+optimization ladder, and kernel timings. Claude then regenerated the report
+tables from the GH200 and GTX 1650 Ti results and rewrote the evaluation,
+abstract, conclusion, and slides (restyled after the team's midpoint deck).
+Teammates should review the report's statements about their areas.

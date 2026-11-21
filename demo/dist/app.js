@@ -34,13 +34,14 @@
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   function replace(id, ...children) { $(id).replaceChildren(...children); }
   function toast(text) { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3800); }
+  const VIEWS = ['replay','ladder','attention','scheduler','evidence'];
   function showView(name) {
-    if (!['replay','attention','scheduler','evidence'].includes(name)) name = 'replay';
+    if (!VIEWS.includes(name)) name = 'replay';
     view = name;
     document.querySelectorAll('.view').forEach(n => { n.hidden = n.id !== 'view-' + name; });
     document.querySelectorAll('[data-view]').forEach(n => { n.classList.toggle('selected', n.dataset.view === name); if(n.dataset.view === name) n.setAttribute('aria-current','page'); else n.removeAttribute('aria-current'); });
     if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
-    if(name !== 'replay') pauseReplay();
+    if(name !== 'replay') { pauseReplay(); pauseMeasured(); }
     if(name !== 'scheduler') stopSim();
     if(name === 'attention') drawChart();
   }
@@ -145,6 +146,242 @@
     replace('waiting-requests', ...(waiting.length ? waiting : [el('p', 'empty-state', 'No requests waiting.')]));
   }
 
+  // ---- Measured GH200 replay: fixed vs continuous on a shared time axis ----
+  let source = 'measured', engine = 'original', ladderKey = null;
+  let mPair = null, mDuration = 1, mTime = 0, mPlaying = false, mLast = null, mFrame = null, mRefs = null;
+  const fmtInt = n => Number(n).toLocaleString('en-US', {maximumFractionDigits:0});
+  const fmtMs = ms => ms >= 1000 ? fmt(ms / 1000, 2) + ' s' : fmt(ms, ms < 10 ? 1 : 0) + ' ms';
+  const fmtRatio = r => r === null ? '—' : fmt(r, 2) + '×';
+  const short = sha => typeof sha === 'string' ? sha.slice(0, 7) : 'unrecorded';
+  function engineText(e) {
+    if (!e) return '';
+    return 'attention ' + e.attention + ' · GEMM ' + e.gemm + ' · output ' + e.output + ' · CUDA graphs ' + (e.cuda_graphs ? 'on' : 'off');
+  }
+  function segmentButtons(container, items, selected, onPick) {
+    container.replaceChildren(...items.map(([key, label]) => {
+      const b = el('button', 'segment' + (key === selected ? ' selected' : ''), label);
+      b.type = 'button'; b.setAttribute('aria-pressed', String(key === selected));
+      b.addEventListener('click', () => onPick(key));
+      return b;
+    }));
+  }
+  function setPressed(selector, attr, value) {
+    document.querySelectorAll(selector).forEach(b => { const on = b.dataset[attr] === value; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', String(on)); });
+  }
+  function fasterReference(m, replay) {
+    // A faster GH200 ladder row that uses cuBLASLt with every other optimization, if the run has one.
+    const ladder = m.ladders.find(l => l.key === 'gh200') || m.ladders[0];
+    const row = ladder && ladder.rows.find(r => r.config === 'optimized-cublaslt');
+    return replay && replay.summary.engine && replay.summary.engine.gemm === 'custom' && row && row.tokens_per_second > replay.summary.tokens_per_second ? row : null;
+  }
+  function setSource(name) {
+    if (!data.measured) name = 'midpoint';
+    source = name;
+    pauseMeasured(); pauseReplay();
+    setPressed('[data-source]', 'source', name);
+    $('measured-replay').hidden = name !== 'measured';
+    $('midpoint-replay').hidden = name !== 'midpoint';
+    if (name === 'midpoint') renderReplay(); else renderMeasuredTime();
+  }
+  function setEngine(name) {
+    const m = data.measured;
+    if (!C.findReplay(m, 'fixed', name) || !C.findReplay(m, 'continuous', name)) return;
+    engine = name; setPressed('[data-engine]', 'engine', name);
+    pauseMeasured(); prepareMeasured();
+  }
+  function prepareMeasured() {
+    const m = data.measured;
+    $('source-switch').hidden = !m;
+    if (!m) { setSource('midpoint'); return; }
+    const p = m.provenance;
+    for (const name of ['original', 'optimized']) {
+      const available = C.findReplay(m, 'fixed', name) && C.findReplay(m, 'continuous', name);
+      document.querySelector('[data-engine="' + name + '"]').disabled = !available;
+      if (!available && engine === name) engine = name === 'original' ? 'optimized' : 'original';
+    }
+    setPressed('[data-engine]', 'engine', engine);
+    const fixed = C.findReplay(m, 'fixed', engine), continuous = C.findReplay(m, 'continuous', engine);
+    mPair = [fixed, continuous];
+    mDuration = Math.max(fixed.summary.elapsed_ms, continuous.summary.elapsed_ms);
+    mTime = continuous.summary.elapsed_ms;
+    const slots = fixed.summary.batch_size, requests = fixed.requests.length;
+    $('measured-eyebrow').textContent = 'MEASURED ON ' + (p.device.includes('GH200') ? 'GH200' : p.device.toUpperCase()) + ' · RUN ' + p.run + (p.slurm_job ? ' · SLURM JOB ' + p.slurm_job : '');
+    $('measured-lead').textContent = requests + ' requests arrive together and share ' + slots + ' KV-cache slots. Fixed batching starts the next group only after every member of the current group finishes. Continuous batching admits a waiting request as soon as any slot frees. EOS is ignored, so both policies generate the same ' + fmtInt(fixed.summary.output_tokens) + ' tokens.';
+    $('measured-title').textContent = requests + ' requests, ' + slots + ' slots';
+    $('engine-config').textContent = fixed.config + ' r' + fixed.repeat + ' · ' + continuous.config + ' r' + continuous.repeat + ' · ' + engineText(continuous.summary.engine);
+    const ref = engine === 'optimized' ? fasterReference(m, continuous) : null;
+    $('engine-note').hidden = !ref;
+    $('engine-note').textContent = ref ? 'This preset uses the custom weight-streaming GEMM, which is the faster choice on the GTX 1650 Ti. On this GPU the same optimizations with cuBLASLt (' + ref.config + ') reach ' + fmtInt(ref.tokens_per_second) + ' tok/s, against ' + fmtInt(continuous.summary.tokens_per_second) + ' tok/s here. The fixed-versus-continuous comparison uses the same kernels on both sides.' : '';
+    renderMeasuredMetrics(fixed, continuous);
+    buildLanes(fixed, continuous);
+    renderLoad(m);
+    renderMeasuredTime();
+  }
+  function renderMeasuredMetrics(fixed, continuous) {
+    const r = C.policyRatios(fixed, continuous), f = fixed.summary, c = continuous.summary;
+    const metric = (label, ratio, context) => { const n = el('div', 'metric'); const v = el('div', 'metric-value'); v.append(document.createTextNode(fmtRatio(ratio)), el('small', '', 'continuous ÷ fixed')); n.append(el('span', 'metric-label', label), v, el('span', 'metric-context', context)); return n; };
+    replace('measured-metrics',
+      metric('THROUGHPUT', r.throughput, 'Fixed ' + fmt(f.tokens_per_second, 0) + ' · continuous ' + fmt(c.tokens_per_second, 0) + ' tok/s'),
+      metric('P95 REQUEST LATENCY', r.p95_latency, 'Fixed ' + fmtMs(f.p95_total_ms) + ' · continuous ' + fmtMs(c.p95_total_ms) + ' · p95 TTFT ' + fmtMs(f.p95_ttft_ms) + ' → ' + fmtMs(c.p95_ttft_ms)),
+      metric('DECODE STEPS', r.decode_steps, 'Fixed ' + fmtInt(f.decode_steps) + ' · continuous ' + fmtInt(c.decode_steps) + ' batched steps'),
+      metric('SLOT OCCUPANCY', r.occupancy, 'Fixed ' + fmt(f.slot_occupancy * 100, 1) + '% · continuous ' + fmt(c.slot_occupancy * 100, 1) + '% of slots busy per decode step'));
+  }
+  function buildLanes(fixed, continuous) {
+    const pct = v => v / mDuration * 100;
+    const scale = el('div', 'timeline-scale lane-scale');
+    [0, .25, .5, .75, 1].forEach(f => scale.append(el('span', '', fmtMs(mDuration * f))));
+    const groups = [], refs = [];
+    for (const replay of [fixed, continuous]) {
+      const s = replay.summary, slots = s.batch_size, rebuilt = C.reconstructSlots(replay.requests, slots);
+      const byId = new Map(replay.requests.map(r => [r.id, r]));
+      const head = el('div', 'lane-head'), stats = el('span', 'mono lane-stats');
+      head.append(el('h3', '', replay.policy === 'fixed' ? 'Fixed batching' : 'Continuous batching'), el('span', 'muted mono', 'finished at ' + fmtMs(s.elapsed_ms) + ' · ' + fmt(s.tokens_per_second, 0) + ' tok/s'), stats);
+      const labels = el('div', 'lane-labels'), tracks = el('div', 'lane-tracks');
+      const rows = Array.from({length: slots}, (_, i) => { labels.append(el('span', '', 'SLOT ' + String(i + 1).padStart(2, '0'))); const t = el('div', 'lane-track'); tracks.append(t); return t; });
+      for (const a of rebuilt.assignments) {
+        const r = byId.get(a.id);
+        for (const [start, end, kind] of [[r.admitted_ms, r.first_token_ms, 'prefill'], [r.first_token_ms, r.finished_ms, 'active']]) {
+          if (end <= start) continue;
+          const seg = el('div', 'lane-seg ' + kind);
+          seg.style.left = pct(start) + '%'; seg.style.width = pct(end - start) + '%';
+          seg.title = 'Request ' + r.id + ' · slot ' + (a.slot + 1) + ' (reconstructed)\nAdmitted ' + fmt(r.admitted_ms) + ' ms · first token ' + fmt(r.first_token_ms) + ' ms · finished ' + fmt(r.finished_ms) + ' ms\n' + r.output_token_count + ' output tokens';
+          rows[a.slot].append(seg);
+        }
+      }
+      const end = el('div', 'run-end-line'); end.style.left = pct(s.elapsed_ms) + '%'; end.title = 'Run ends at ' + fmt(s.elapsed_ms) + ' ms';
+      const future = el('div', 'timeline-future lane-future'), body = el('div', 'lane-body');
+      tracks.append(end, future); body.append(labels, tracks);
+      const group = el('section', 'lane-group ' + replay.policy); group.append(head, body); groups.push(group);
+      refs.push({replay, stats, future});
+    }
+    mRefs = refs;
+    replace('measured-lanes', scale, ...groups);
+  }
+  function renderMeasuredTime() {
+    if (!mPair || source !== 'measured') return;
+    $('m-scrubber').max = mDuration; $('m-scrubber').value = mTime;
+    $('m-time').textContent = fmt(mTime, 1) + ' / ' + fmt(mDuration, 1) + ' ms';
+    const done = [];
+    for (const ref of mRefs) {
+      const st = C.measuredStats(ref.replay.requests, mTime), cap = ref.replay.summary.batch_size;
+      ref.stats.textContent = st.inSlots + ' / ' + cap + ' slots busy · ' + st.queued + ' waiting · ' + st.completed + ' finished';
+      ref.future.style.width = Math.max(0, 100 - mTime / mDuration * 100) + '%';
+      if (mTime >= ref.replay.summary.elapsed_ms) done.push(ref.replay.policy);
+    }
+    $('m-state').textContent = done.length === 2 ? 'Both runs complete' : done.length === 1 ? (done[0] === 'continuous' ? 'Continuous run complete · fixed batching still running' : 'Fixed run complete · continuous still running') : 'Both runs in progress';
+    if (!mPlaying) $('m-play').textContent = mAtStart() ? '▶ Replay runs' : '▶ Continue replay';
+  }
+  function mAtStart() { return mTime === 0 || mTime >= mDuration || (mPair && mTime === mPair[1].summary.elapsed_ms); }
+  function pauseMeasured() { cancelAnimationFrame(mFrame); mFrame = null; mPlaying = false; mLast = null; if (mPair) $('m-play').textContent = mAtStart() ? '▶ Replay runs' : '▶ Continue replay'; }
+  function toggleMeasured() {
+    if (mPlaying) { pauseMeasured(); return; }
+    if (mAtStart()) mTime = 0;
+    mPlaying = true; mLast = null; $('m-play').textContent = 'Ⅱ Pause replay'; mFrame = requestAnimationFrame(mStep);
+  }
+  function mStep(stamp) {
+    if (!mPlaying) return;
+    if (mLast !== null) mTime = Math.min(mDuration, mTime + (stamp - mLast) * Number($('m-speed').value));
+    mLast = stamp; renderMeasuredTime();
+    if (mTime >= mDuration) pauseMeasured(); else mFrame = requestAnimationFrame(mStep);
+  }
+  function mNextEvent() {
+    const events = mPair.flatMap(rp => rp.requests.flatMap(r => [r.admitted_ms, r.first_token_ms, r.finished_ms]).concat(rp.summary.elapsed_ms)).sort((a, b) => a - b);
+    mTime = events.find(t => t > mTime + .0001) ?? mDuration; pauseMeasured(); renderMeasuredTime();
+  }
+  function renderLoad(m) {
+    const panel = $('load-rows').closest('section');
+    panel.hidden = !m.load || !m.load.length;
+    if (panel.hidden) return;
+    $('load-description').textContent = (m.load_description ? m.load_description + ' ' : '') + 'Each row is one run; output length per request differs from the 64-request workload above.';
+    const ms = s => fmtMs(s * 1000);
+    replace('load-rows', ...m.load.map((r, i) => {
+      const row = el('tr', r.policy === 'continuous' ? 'policy-continuous' : '');
+      const first = i === 0 || m.load[i - 1].load !== r.load;
+      [first ? fmt(r.load, 2) + '×' : '', first ? fmt(r.arrivals_per_s, 1) : '', r.policy, fmt(r.tokens_per_second, 0), ms(r.p50_latency_s), ms(r.p95_latency_s), ms(r.p95_ttft_s)].forEach((v, j) => row.append(el('td', j > 1 ? 'mono' : 'mono muted', v)));
+      return row;
+    }));
+  }
+
+  // ---- Optimization ladder ----
+  function renderLadder() {
+    const m = data.measured, ladders = m ? m.ladders : [];
+    $('view-ladder').querySelector('.ladder-panel').hidden = !ladders.length;
+    if (!ladders.length) { $('ladder-callout').textContent = 'This bundle has no ladder data. Rebuild it with --gh200.'; $('ladder-devices').replaceChildren(); $('ladder-provenance').textContent = ''; return; }
+    if (!ladders.some(l => l.key === ladderKey)) ladderKey = ladders[0].key;
+    const ladder = ladders.find(l => l.key === ladderKey);
+    segmentButtons($('ladder-devices'), ladders.map(l => [l.key, l.label]), ladderKey, key => { ladderKey = key; renderLadder(); });
+    $('ladder-provenance').textContent = ladder.device + (ladder.slurm_job ? ' · job ' + ladder.slurm_job : '') + ' · commit ' + short(ladder.commit) + (ladder.tree_clean === false ? ' + uncommitted changes' : '') + ' · ' + ladder.repeats + ' repeats';
+    const callout = [];
+    for (const l of ladders) {
+      const g = C.gemmComparison(l.rows), best = l.rows.reduce((a, b) => b.tokens_per_second > a.tokens_per_second ? b : a);
+      const p = el('p', l.key === ladderKey ? 'current' : '');
+      p.append(el('strong', '', l.label + ': '));
+      let text = 'fastest row ' + best.config + ', ' + fmtInt(best.tokens_per_second) + ' tok/s.';
+      if (g) text += ' ' + (g.winner === 'custom' ? 'The custom weight-streaming GEMM (' + g.custom.config + ', ' + fmtInt(g.custom.tokens_per_second) + ' tok/s) beats cuBLASLt (' + g.cublaslt.config + ', ' + fmtInt(g.cublaslt.tokens_per_second) + ' tok/s).' : 'cuBLASLt (' + g.cublaslt.config + ', ' + fmtInt(g.cublaslt.tokens_per_second) + ' tok/s) beats the custom weight-streaming GEMM (' + g.custom.config + ', ' + fmtInt(g.custom.tokens_per_second) + ' tok/s).');
+      p.append(document.createTextNode(text)); callout.push(p);
+    }
+    const winners = new Set(ladders.map(l => C.gemmComparison(l.rows)).filter(Boolean).map(g => g.winner));
+    const lead = el('p', '', winners.size > 1 ? 'The best GEMM backend depends on the GPU.' : 'Fastest rows per GPU.');
+    lead.className = 'callout-lead';
+    replace('ladder-callout', lead, ...callout);
+    const max = Math.max(...ladder.rows.map(r => r.tokens_per_second)), g = C.gemmComparison(ladder.rows);
+    const gemmRows = new Set(g ? [g.cublaslt.config, g.custom.config] : []);
+    $('ladder-eyebrow').textContent = 'TOKENS PER SECOND · ' + ladder.label.toUpperCase();
+    $('ladder-title').textContent = ladder.rows.length + ' configurations, ' + fmtInt(ladder.workload.requests) + ' requests, ' + fmtInt(ladder.workload.output_tokens) + ' output tokens each';
+    replace('ladder-bars', ...ladder.rows.map(r => {
+      const row = el('div', 'ladder-row' + (gemmRows.has(r.config) ? ' gemm' : '') + (r.tokens_per_second === max ? ' fastest' : ''));
+      const name = el('div', 'ladder-name'); name.append(el('strong', 'mono', r.config), el('span', '', r.change));
+      const track = el('div', 'ladder-track'), fill = el('span', 'ladder-fill ' + r.policy);
+      fill.style.width = Math.max(.4, r.tokens_per_second / max * 100) + '%'; track.append(fill);
+      track.title = r.config + ': ' + fmt(r.tokens_per_second, 1) + ' tok/s · p95 latency ' + fmtMs(r.p95_latency_s * 1000) + ' · p95 TTFT ' + fmtMs(r.p95_ttft_s * 1000) + ' · ' + fmt(r.decode_gpu_ms_per_step, 2) + ' GPU ms per decode step · ' + fmtInt(r.decode_steps) + ' decode steps · occupancy ' + fmt(r.slot_occupancy * 100, 1) + '%';
+      const value = el('div', 'ladder-value mono'); value.append(el('strong', '', fmtInt(r.tokens_per_second)), el('span', '', ' tok/s · ' + fmt(r.speedup_vs_serial_naive, 1) + '× serial'));
+      const meta = el('div', 'ladder-meta mono', r.policy + ' · ' + r.slots + (r.slots === 1 ? ' slot' : ' slots') + (r.tokens_per_second === max ? ' · fastest' : ''));
+      name.append(meta);
+      row.append(name, track, value); return row;
+    }));
+    const maxes = ladders.map(l => Math.max(...l.rows.map(r => r.tokens_per_second)));
+    $('ladder-note').textContent = 'Rows whose name starts with “+” add one change to the row above; other rows are reference configurations described by their own text. Bars are scaled to the fastest row on the selected GPU' + (maxes.length > 1 ? '; the two GPUs’ fastest rows differ by ' + fmt(Math.max(...maxes) / Math.min(...maxes), 0) + '×' : '') + '. “× serial” is relative to the serial-naive row on the same GPU. Hover a bar for latency and decode-step detail.';
+  }
+
+  // ---- Measured kernel benchmark in the attention lab ----
+  function renderKernelBench() {
+    const k = data.measured && data.measured.kernel_bench;
+    $('kernel-panel').hidden = !k;
+    if (!k) return;
+    const contexts = [...new Set(k.rows.map(r => r.context))].sort((a, b) => a - b);
+    const groups = [];
+    for (const r of k.rows) { const key = r.phase + ' · ' + r.rows + (r.rows === 1 ? ' row' : ' rows'); let g = groups.find(x => x.key === key); if (!g) groups.push(g = {key, cells: new Map()}); g.cells.set(r.context, r); }
+    const head = el('tr'); head.append(el('th', '', 'Phase · query rows')); contexts.forEach(c => head.append(el('th', 'mono', 'context ' + c)));
+    replace('kernel-head', head);
+    replace('kernel-rows', ...groups.map(g => {
+      const tr = el('tr'); tr.append(el('td', 'mono', g.key));
+      contexts.forEach(c => { const r = g.cells.get(c), td = el('td', 'mono kernel-cell'); if (r) { td.append(el('strong', '', fmt(r.speedup, 1) + '×'), el('span', '', fmt(r.naive_us, 1) + ' → ' + fmt(r.fast_us, 1) + ' µs')); td.title = 'naive ' + fmt(r.naive_us) + ' µs, fast ' + fmt(r.fast_us) + ' µs, outputs ' + (r.agrees ? 'agree' : 'DIFFER') + ' (' + r.outside_tolerance + ' outside tolerance)'; } else td.append(el('span', 'muted', '—')); tr.append(td); });
+      return tr;
+    }));
+    const agree = k.rows.every(r => r.agrees && r.outside_tolerance === 0);
+    $('kernel-eyebrow').textContent = 'KERNEL BENCHMARK · ' + k.device.toUpperCase() + (k.run ? ' · RUN ' + k.run : '');
+    $('kernel-lead').textContent = 'One attention layer call, naive kernel → grouped-query fast kernel. Speedup = naive time ÷ fast time. ' + (agree ? 'Fast and naive outputs agree within tolerance in all ' + k.rows.length + ' cells.' : 'Some cells disagree between kernels; hover for detail.');
+    $('kernel-note').textContent = k.timing.charAt(0).toUpperCase() + k.timing.slice(1) + '. Compute capability ' + k.compute_capability + '. Source: ' + k.source_path + '.';
+  }
+
+  function claimLimits() {
+    const m = data.measured, items = ['This page replays recorded data. It has no live connection to a GPU.'];
+    if (m) {
+      const cont = C.findReplay(m, 'continuous', 'optimized'), ref = fasterReference(m, cont), turing = m.ladders.find(l => l.key === 'turing');
+      items.push('Slot lanes in the ' + m.provenance.run + ' replay are reconstructed from admission and finish times. The engine does not log slot numbers.');
+      items.push('The fixed-versus-continuous replay uses one workload: ' + m.provenance.workload.requests + ' requests arriving together, random-token prompts, EOS ignored. Arrivals spread over time appear only in the offered-load table.');
+      items.push('Each replay and ladder bar is the median of ' + m.provenance.repeats + ' repeats on one node. No confidence intervals are shown.');
+      if (ref) items.push('The “optimized engine” replay uses the custom GEMM, which is not the fastest GH200 configuration: ' + ref.config + ' reaches ' + fmtInt(ref.tokens_per_second) + ' tok/s against ' + fmtInt(cont.summary.tokens_per_second) + '.');
+      items.push('Kernel-benchmark speedups are isolated kernel timings. They do not carry over one-to-one to engine throughput.');
+      if (turing && turing.tree_clean === false) items.push('The ' + turing.label + ' suite ran from commit ' + short(turing.commit) + ' with uncommitted changes in the working tree.');
+    } else {
+      items.push('Continuous batching is illustrated here but this bundle contains no measured continuous-batching run.');
+    }
+    items.push('The November 10 midpoint replay is a single unwarmed smoke run.');
+    items.push('Component checks and sanitizer success cover exercised cases, not all possible inputs.');
+    replace('claim-limits', ...items.map(t => el('li', '', t)));
+  }
+
   function renderTextSample() {
     const sample = data.text_sample;
     if (!sample) return;
@@ -224,19 +461,39 @@
   function toggleSim(){if(simTimer){stopSim();return;}const budgets=workloads[$('sim-workload').value];if(simStep>=C.makespan(budgets,Number($('sim-capacity').value),false))simStep=0;$('sim-play').textContent='Ⅱ Pause illustration';renderSim();simTimer=setInterval(stepSim,$('sim-workload').value==='recorded'?90:650);}
   function sourceLink(url){const link=el('a','evidence-link','Inspect committed source ↗');try{const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.hostname!=='github.com')throw Error();link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';}catch{link.removeAttribute('href');link.textContent='Source URL unavailable';}return link;}
   function renderEvidence(){
-    const g=data.generation,a=data.attention;
-    function card(eyebrow,title,rows,checks,url){const n=el('article','panel evidence-card');n.append(el('span','eyebrow',eyebrow),el('h2','',title));rows.forEach(([label,value])=>n.append(detailRow(label,value)));const ul=el('ul','check-list');checks.forEach(t=>ul.append(el('li','',t)));n.append(ul,sourceLink(url));return n;}
-    replace('evidence-records',card('FULL-MODEL EXECUTION','Recorded fixed-batch schedule',[
+    const g=data.generation,a=data.attention,m=data.measured;
+    function card(eyebrow,title,rows,checks,url,path){const n=el('article','panel evidence-card');n.append(el('span','eyebrow',eyebrow),el('h2','',title));rows.forEach(([label,value])=>n.append(detailRow(label,value)));const ul=el('ul','check-list');checks.forEach(t=>ul.append(el('li','',t)));n.append(ul,url||!path?sourceLink(url):el('p','fine-print','Not in the repository. Local folder: '+path));return n;}
+    const cards=[];
+    if(m){
+      const p=m.provenance,reps=m.replays.map(r=>r.config+' r'+r.repeat).join(', ');
+      cards.push(card('GH200 SUITE RUN · '+p.run,'Fixed vs continuous, ladder, offered load',[
+        ['GPU',p.device],['Model',p.model+' · '+p.precision],['Slurm job',p.slurm_job||'—'],['Host',p.host||'—'],['Tested commit',short(p.commit)+(p.tree_clean===false?' + uncommitted changes':p.tree_clean?' · clean tree':'')],['Recorded',p.date_utc||'—'],['Engine SHA-256',short(p.engine_sha256)],['Results folder',p.source_path]
+      ],[p.workload.requests+' requests · '+fmtInt(p.workload.prompt_tokens)+' prompt tokens · '+fmtInt(p.workload.output_tokens)+' output tokens per configuration','Replays (median-throughput repeat of '+p.repeats+'): '+reps,'Slot lanes reconstructed from admission and finish times',m.load?m.load.length+' offered-load runs (Poisson arrivals)':'No offered-load table'],p.source_url,p.source_path));
+      for(const l of m.ladders.filter(l=>l.key!=='gh200'))cards.push(card(l.label.toUpperCase()+' SUITE RUN','Optimization ladder on a second GPU',[
+        ['GPU',l.device],['Tested commit',short(l.commit)+(l.tree_clean===false?' + uncommitted changes':l.tree_clean?' · clean tree':'')],['Recorded',l.date_utc||'—'],['Summary',l.source_path]
+      ],[l.rows.length+' ladder configurations · median of '+l.repeats+' repeats','Same '+l.workload.requests+'-request workload as the GH200 ladder'],l.source_url,l.source_path));
+      if(m.kernel_bench)cards.push(card('KERNEL BENCHMARK · '+m.kernel_bench.run,'Naive vs fast attention',[
+        ['GPU',m.kernel_bench.device],['Compute capability',m.kernel_bench.compute_capability],['File',m.kernel_bench.source_path]
+      ],[m.kernel_bench.rows.length+' phase / row / context cells',m.kernel_bench.rows.every(r=>r.agrees)?'Fast output agrees with naive in every cell':'Some cells disagree',m.kernel_bench.timing],null,m.kernel_bench.source_path));
+    }
+    replace('evidence-records',...cards,card('MIDPOINT RECORDING · NOV 10','Recorded fixed-batch schedule',[
       ['Run owner',g.operator],['Model',g.model+' · '+g.precision],['GPU',g.summary.device],['Cache layout',g.cache_layout],['Branch',g.branch],['Evidence commit',g.evidence_commit.slice(0,7)],['Tested source',g.tested_source]
     ],[...(g.reference ? [g.reference.greedy_matches+' / '+g.reference.comparisons+' greedy reference choices matched'] : []),g.requests.length+' recorded requests · '+g.summary.output_tokens+' generated tokens','Serial prefill · fixed-batch decode'],g.source_url),card('CUDA COMPONENT VALIDATION','Cache + attention',[
       ['Run owner',a.operator],['GPU',a.report.device],['Cache layout',a.cache_layout],['Branch',a.branch],['Tested commit',a.tested_commit.slice(0,7)],['Toolchain',a.toolchain]
     ],[a.report.cases.filter(c=>c.status==='passed').length+' / '+a.report.cases.length+' scalar-reference cases passed',a.memcheck,a.report.iterations+' timed repetitions · '+a.report.warmup_iterations+' warmups'],a.source_url));
   }
   function dialog(title,paragraphs){document.querySelector('.dialog-heading h2').textContent=title;replace('dialog-content',...paragraphs.map(t=>el('p','',t)));$('about-dialog').showModal();}
-  function loadBundle(bundle){C.validateBundle(bundle);pauseReplay();stopSim();data=bundle;prepareReplay();$('timeline-zoom').value='full';pauseReplay();selectedCase=data.attention.report.cases.length-1;renderReplay();renderAttention();renderEvidence();}
+  function loadBundle(bundle){C.validateBundle(bundle);pauseReplay();pauseMeasured();stopSim();data=bundle;prepareReplay();$('timeline-zoom').value='full';pauseReplay();selectedCase=data.attention.report.cases.length-1;renderReplay();prepareMeasured();setSource(data.measured?'measured':'midpoint');renderLadder();renderKernelBench();renderAttention();renderEvidence();claimLimits();}
   document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.goto)));
   window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));
+  document.querySelectorAll('[data-source]').forEach(b=>b.addEventListener('click',()=>setSource(b.dataset.source)));
+  document.querySelectorAll('[data-engine]').forEach(b=>b.addEventListener('click',()=>setEngine(b.dataset.engine)));
+  $('m-play').addEventListener('click',toggleMeasured);
+  $('m-reset').addEventListener('click',()=>{mTime=0;pauseMeasured();renderMeasuredTime();});
+  $('m-next').addEventListener('click',mNextEvent);
+  $('m-scrubber').addEventListener('input',()=>{pauseMeasured();mTime=Number($('m-scrubber').value);renderMeasuredTime();});
+  $('about-measured').addEventListener('click',()=>{const m=data.measured;if(!m)return;const p=m.provenance;dialog('Reading the GH200 replay',[...m.notes,'Run '+p.run+(p.slurm_job?' (Slurm job '+p.slurm_job+')':'')+' on '+p.device+', commit '+short(p.commit)+'. '+(m.kernel_bench&&m.kernel_bench.run!==p.run?'The attention kernel table comes from run '+m.kernel_bench.run+'.':'')]);});
   $('play-replay').addEventListener('click',toggleReplay);
   $('reset-replay').addEventListener('click',()=>{time=0;pauseReplay();renderReplay();});
   $('replay-scrubber').addEventListener('input',()=>{pauseReplay();time=Number($('replay-scrubber').value);renderReplay();});
@@ -265,17 +522,18 @@
   ['sim-workload','sim-capacity'].forEach(id=>$(id).addEventListener('change',()=>{stopSim();simStep=0;renderSim();}));
   $('open-architecture').addEventListener('click',()=>{pauseReplay();$('architecture-dialog').showModal();});
   $('about-replay').addEventListener('click',()=>dialog('Reading this replay',data.generation.notes.concat(data.attention.notes)));
-  $('keyboard-help').addEventListener('click',()=>dialog('Presentation shortcuts',['1–4: switch views. Space: play or pause the current replay or sandbox. Right arrow: advance one event or iteration.','Use 0.05× to slow down the recorded run. Show idle slots jumps to the gap before the second batch. The sandbox uses its own illustrative iteration clock.','The expand button requests full screen when the browser supports it. All views also work offline from the downloaded repository.']));
+  $('keyboard-help').addEventListener('click',()=>dialog('Presentation shortcuts',['1–5: switch views. Space: play or pause the current replay or sandbox. Right arrow: advance one event or iteration.','The GH200 replay opens when the continuous run has finished and fixed batching is still running; Replay runs starts both from zero on one clock. In the midpoint recording, Show idle slots jumps to the gap before the second batch. The sandbox uses its own illustrative iteration clock.','The expand button requests full screen when the browser supports it. All views also work offline from the downloaded repository.']));
   $('close-dialog').addEventListener('click',()=>$('about-dialog').close());
   $('about-dialog').addEventListener('click',e=>{if(e.target===$('about-dialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
   $('present').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else{document.body.classList.toggle('presentation');toast('Presentation layout toggled.');}}catch{document.body.classList.toggle('presentation');toast('Presentation layout toggled.');}});
   $('download-bundle').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));const a=el('a');a.href=url;a.download='observatory-replay.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
   $('import-bundle').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>2*1024*1024)throw Error('Choose a replay bundle smaller than 2 MiB.');loadBundle(JSON.parse(await file.text()));$('import-status').textContent='Loaded '+file.name+' locally.';toast('Replay data updated.');}catch(error){$('import-status').textContent=error.message;}finally{e.target.value='';}});
   document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.target.isContentEditable||['INPUT','SELECT','TEXTAREA','BUTTON','A'].includes(e.target.tagName)||document.querySelector('dialog[open]'))return;
-    if(['1','2','3','4'].includes(e.key)){showView(['replay','attention','scheduler','evidence'][Number(e.key)-1]);return;}
-    if(e.key===' '&&(view==='replay'||view==='scheduler')){e.preventDefault();view==='replay'?toggleReplay():toggleSim();}
-    if(e.key==='ArrowRight'&&(view==='replay'||view==='scheduler')){e.preventDefault();view==='replay'?nextEvent():stepSim();}
+    if(/^[1-5]$/.test(e.key)){showView(VIEWS[Number(e.key)-1]);return;}
+    const measuredReplay=view==='replay'&&source==='measured';
+    if(e.key===' '&&(view==='replay'||view==='scheduler')){e.preventDefault();measuredReplay?toggleMeasured():view==='replay'?toggleReplay():toggleSim();}
+    if(e.key==='ArrowRight'&&(view==='replay'||view==='scheduler')){e.preventDefault();measuredReplay?mNextEvent():view==='replay'?nextEvent():stepSim();}
   });
   new ResizeObserver(()=>{if(view==='attention')drawChart();}).observe($('attention-chart'));
-  prepareReplay();renderReplay();renderAttention();renderEvidence();renderSim();showView(location.hash.slice(1));
+  prepareReplay();renderReplay();prepareMeasured();setSource(data.measured?'measured':'midpoint');renderLadder();renderKernelBench();renderAttention();renderEvidence();claimLimits();renderSim();showView(location.hash.slice(1));
 })();
