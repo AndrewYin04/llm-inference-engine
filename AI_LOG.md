@@ -35,6 +35,18 @@ and next-session profiling instructions. The harness CLI and Python unit tests
 were checked locally; the harness, profiling, and repeated benchmarks have not
 yet run on the GPU. Remote runs were performed by Rayaan, not Codex.
 
+For Tu's checkpoint preparation on October 16, 2026, OpenAI Codex fetched the newer `feature/inference-baseline` at `69f95d7` and added work on `feature/tu-attention-checkpoint`. It added a model-free CUDA attention/cache demo, deterministic fixtures and an independent scalar CPU reference, analytic CPU tests, CMake targets, and run instructions. This exercises the fixed-cache kernels without changing production inference math. The fixture/reference and runtime C++ tests compiled directly with C++20 and strict warnings and passed; all four current Python unit tests passed. The demo's host-side C++ syntax was checked using temporary CUDA declarations, which does not validate nvcc or actual CUDA headers. CUDA compilation, GPU numerical validation, sanitizer checks, and measurements remain pending a Vista run. No GPU speedup is claimed. The previously documented shared-workspace guide was carried onto this branch from `d95c183` and updated to reference the newer branches.
+
+On October 19, 2026, OpenAI Codex implemented the dependency-free Inference Observatory on `feature/visual-demo`, based on the user's request for a visual checkpoint demo and approval to begin with Rayaan's committed run. It includes recorded execution playback, generated answers revealed at recorded completion, coarse request phases and logical occupancy, measured attention-case exploration, a deterministic fixed/continuous admission illustration, evidence links, local replay-bundle import/export, and a presentation guide. The generated browser dataset copies Rayaan's generation evidence at `1b7c5d6` and Tu's existing checkpoint evidence; the original GPU kernels and scheduler were not modified or rerun. The simulator explicitly omits prefill and hardware costs and supplies no GPU speedup claim. The full-model and component experiments retain their separate branch/cache provenance.
+
+Validation: all six Node tests passed (recorded phase boundaries, completion-only token accounting, next-iteration replacement, equal-length workload behavior, request/token conservation, invalid-input rejection); all four Python artifact tests passed (offline JS/JSON agreement, exact source generation evidence, exact attention evidence/hash, local asset completeness). JavaScript syntax checks and `git diff --check` passed. The sandbox denied local HTTP server binding and browser-provider access was unavailable. Native Chrome access subsequently recovered; the dashboard loaded successfully from disk. Browser checks covered all four views, reset hiding future answers, next-event admission at the recorded boundary, timed playback advancing, attention-case selection updating details, and scheduler iteration stepping updating replacement/queue state. A desktop screenshot was inspected. Import/export, full screen, and narrow-screen layout were not browser-tested. Private Sites registration succeeded, but source synchronization/publication failed because `git.chatgpt-team.site` could not resolve in the sandbox. No hosted deployment is claimed. The offline source remains usable by opening `demo/dist/index.html`; a presentation rehearsal is recommended. The hosting manifest contains only Site identity/configuration, with no credential.
+
+
+For the prefill-timing clarification, Codex inspected the generation branch's constructor, request timer boundaries, prefill executor, and synchronous output readback. CUDA setup/cuBLAS handle creation/model loading occur outside the request timers. The dashboard now describes prefill as a measured host wall-clock call, hatches the unwarmed first call, and explicitly states that possible first-use overhead was not diagnosed or separated. The builder adds timing-protocol metadata; durations are unchanged. NVIDIA's primary lazy-loading documentation was consulted as support for the warmup hypothesis, not as evidence of this run's cause. No GPU experiment or overhead estimate was performed.
+
+
+Codex updated the Inference Observatory with Rayaan’s scheduling evidence from `8f65d4a` and text transcript from `a969277`. The replay reconstructs four logical slots from the eight-request timing CSV, highlights the roughly 468 ms wait, and opens an illustrative policy comparison using the recorded token counts as budgets. The separate eight-prompt answers retain their own provenance. No inference or GPU profiling was rerun.
+
 During the later October 25 GPU session, Rayaan supplied a longer-prompt
 reference failure and copied its reports locally. Codex verified 23 of 24 logit
 comparisons passed, all 24 selected tokens matched, and isolated engine logits
@@ -84,3 +96,20 @@ Andrew's laptop CPU. The tolerance criterion in the precision study was chosen
 after seeing the first measurement. The contributions section of the report
 lists the proposal's ownership; each member must confirm or correct it and
 review the code in their area, since an AI wrote it. No Vista run was made.
+
+Later on November 13–21, 2026, Andrew submitted three Vista jobs (1176854,
+1176902, 1177672) running `scripts/run_suite.sh`, archived their output in
+`docs/validation-results/vista-gh200-20261128/`, and Claude Code analyzed
+them. From the first run's results Claude made the contract and mode tests
+accept BF16 near ties under teacher forcing, limited cuBLASLt algorithm tuning
+to decode shapes, made `--preset optimized` choose projection kernels by
+compute capability with GPU argmax on both, and restructured the benchmark
+ladder; it validated each change on the GTX 1650 Ti before the next Vista job.
+It merged `feature/visual-demo` (including Tu's attention checkpoint), ported
+Tu's attention fixture to the current kernel signatures with a
+`--kernel naive|fast` option, and added it to the suite. A Claude subagent
+extended the Inference Observatory demo with the measured GH200 replays, the
+optimization ladder, and kernel timings. Claude then regenerated the report
+tables from the GH200 and GTX 1650 Ti results and rewrote the evaluation,
+abstract, conclusion, and slides (restyled after the team's midpoint deck).
+Teammates should review the report's statements about their areas.

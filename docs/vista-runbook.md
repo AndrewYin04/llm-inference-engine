@@ -13,7 +13,7 @@ output and stage times.
 | `env` | GPU, driver, clocks, toolchain, Git revision, model hashes | `env.log` |
 | `build` | Release build for `sm_90` | `build.log` |
 | `cpu`, `tsan` | Scheduler and queue tests; ThreadSanitizer, 5 runs | logs |
-| `contracts` | Slot isolation, 16-request capacity, admission during decode; original and optimized kernels | `contracts.log` |
+| `contracts` | Tu's attention fixture (both kernels against a CPU reference, all 1 GiB of cache checked); slot isolation, 16-request capacity, admission during decode; original and optimized kernels | `contracts.log`, `attention-fixture-*.json` |
 | `modes` | Each of 16 kernel/projection combinations against the original engine, with batched prefill, GPU and fused selection, and CUDA graph capture and replay | `modes.log` |
 | `kernel-ref` | Every original and optimized kernel against PyTorch tensors | `kernel-reference.json` |
 | `model-ref` | Whole model against Hugging Face BF16, original and optimized kernels | `model-reference-*.json` |
@@ -77,15 +77,22 @@ counters to users; the stage reports SKIP. Everything else still runs.
 
 ## 4. Bring the results back
 
+`results/` is ignored by Git, and a run directory (with Nsight reports) is
+larger than GitHub's 100 MB file limit. Archive it in 45 MB parts, from the
+repository root on the login node:
+
 ```sh
-cd results
-tar czf vista-<stamp>.tar.gz vista-<stamp>
+D=docs/validation-results/vista-gh200-<date>
+mkdir -p $D/archive
+cp results/vista-<jobid>.out results/vista-<jobid>/
+tar czf - -C results vista-<jobid> | split -b 45M -d - $D/archive/vista-<jobid>.tar.gz.part-
+( cd $D/archive && sha256sum vista-<jobid>.tar.gz.part-* >> SHA256SUMS )
+git add -f $D && git commit -m "Archive GH200 run <jobid>" && git push
 ```
 
-Copy the archive to your laptop (`scp` from the login node), or commit the
-directory from the login node with `git add -f results/vista-<stamp>` (the
-`results/` folder is ignored by default). The `.nsys-rep` and `.ncu-rep` files
-open in the Nsight Systems and Nsight Compute GUIs, which the team laptop has
+Reassemble anywhere with `cat vista-<jobid>.tar.gz.part-* | tar xzf - -C results`.
+
+The `.nsys-rep` and `.ncu-rep` files open in the Nsight Systems and Nsight Compute GUIs, which the team laptop has
 (Nsight Systems 2023.2.3 and Nsight Compute 2023.2.2; files from newer versions
 may need a newer GUI).
 

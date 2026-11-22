@@ -22,6 +22,8 @@ On Linux, add `-DENABLE_TSAN=ON` in a separate CPU build to check concurrency wi
 status; see the [Vista runbook](vista-runbook.md). Run them one by one as
 follows, with a new report path each time.
 
+For model-free attention/cache validation without Python packages, see [Tu's checkpoint demo](checkpoint-attention-demo.md). It checks unequal-length, reordered-slot, multi-layer, and untouched-cache cases against a scalar CPU reference, for both the original and the optimized kernels.
+
 ```sh
 mkdir -p results
 ./build/engine_contract --model /path/to/llama-1b --contracts
