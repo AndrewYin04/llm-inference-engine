@@ -10,9 +10,12 @@ and residual kernels, fused and custom projections, a fused output kernel,
 batched prefill, and CUDA graph replay) is a runtime switch, so one benchmark
 suite measures the whole path from a serialized, unoptimized engine to the
 fastest configuration. On an \device{}, the full path raised throughput
-\ladderSpeedup$\times$, and with the original kernels continuous batching gave
-\schedNaiveThroughput$\times$ the throughput of fixed batching at
-\schedNaiveLatency$\times$ its p95 latency. All kernels match PyTorch, and the
-engine is at least as close to an FP32 reference as Hugging Face's own BF16
-model.
+\ladderSpeedup$\times$, from \serialTokens{} to \bestTokens{} tokens/s, and
+continuous batching gave \schedOptThroughput$\times$ the throughput of fixed
+batching at \schedOptLatency$\times$ its p95 latency, meeting the proposal's
+targets. A GTX 1650 Ti, whose tensor cores lack BF16, needed different
+projection kernels and gained only \msischedOptThroughput$\times$ from
+continuous batching, because its decode step grows with batch size. All
+kernels match PyTorch, and the engine is at least as close to an FP32
+reference as Hugging Face's own BF16 model.
 \end{abstract}
