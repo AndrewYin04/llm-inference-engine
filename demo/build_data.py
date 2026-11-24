@@ -36,6 +36,68 @@ def r2(value):
     return round(float(value), 2)
 
 
+GITHUB_MAIN = GITHUB_TREE + '/main'
+VALIDATION_DIR = ROOT / 'docs/validation-results'
+DEFAULT_FIXTURE = VALIDATION_DIR / 'vista-gh200-20261128/attention-fixture-1177696'
+
+
+def archived_run(job):
+    """Committed folder whose README lists Slurm `job` in its run table, with that row's commit.
+
+    Run archives under docs/validation-results/<folder>/ carry a README table
+    `| Job | Commit | ... |`; results/ itself is not committed.
+    """
+    if not job:
+        return None
+    for readme in sorted(VALIDATION_DIR.glob('*/README.md')):
+        match = re.search(r'^\| ' + re.escape(str(job)) + r' \| ([0-9a-f]{7,40}) \|', readme.read_text(encoding='utf-8'), re.M)
+        if match:
+            rel = readme.parent.relative_to(ROOT).as_posix()
+            return {'path': rel, 'url': f'{GITHUB_MAIN}/{rel}', 'commit': match[1]}
+    return None
+
+
+def run_job(name):
+    match = re.search(r'(\d{6,})$', name)
+    return match[1] if match else None
+
+
+def fixture_record(directory):
+    """Tu's model-free attention fixture, one report per kernel, as committed."""
+    directory = Path(directory).resolve()
+    reports, digests = {}, {}
+    for kernel in ('naive', 'fast'):
+        raw = (directory / f'attention-fixture-{kernel}.json').read_bytes()
+        report = json.loads(raw)
+        if report.get('kernel') != kernel or any(c.get('kernel') != kernel for c in report['cases']):
+            raise ValueError(f'attention-fixture-{kernel}.json does not report kernel {kernel}')
+        reports[kernel], digests[kernel] = report, hashlib.sha256(raw).hexdigest()
+    if [c['case'] for c in reports['naive']['cases']] != [c['case'] for c in reports['fast']['cases']]:
+        raise ValueError('The two fixture reports cover different cases')
+    stages = []
+    stages_file = directory / 'stages.tsv'
+    if stages_file.is_file():
+        for line in stages_file.read_text(encoding='utf-8').splitlines()[1:]:
+            parts = line.split('\t')
+            if len(parts) >= 2:
+                stages.append({'stage': parts[0], 'status': parts[1]})
+    job = run_job(directory.name) or next((run_job(f.stem) for f in directory.glob('vista-*.out')), None)
+    archive = archived_run(job)
+    rel = repo_path(directory)
+    return {
+        'run': directory.name,
+        'slurm_job': job,
+        'commit': archive['commit'] if archive else None,
+        'device': reports['fast']['device'],
+        'operator': 'Tu Duong',
+        'source_path': rel,
+        'source_url': f'{GITHUB_MAIN}/{rel}' if tracked_url(directory) else None,
+        'stages': stages,
+        'reports': reports,
+        'report_sha256': digests,
+    }
+
+
 def tracked_url(path):
     """GitHub tree URL for a repo path if its last commit is on a pushed branch, else None."""
     rel = Path(path).resolve().relative_to(ROOT).as_posix()
@@ -197,7 +259,9 @@ def kernel_bench(path):
     } for a in k['attention']]
     return {'device': k['device'], 'compute_capability': str(k['compute_capability']),
             'timing': k['timing'], 'run': Path(path).resolve().parent.name,
-            'source_path': repo_path(path), 'rows': rows}
+            'source_path': repo_path(path),
+            'source_url': (archived_run(run_job(Path(path).resolve().parent.name)) or {}).get('url'),
+            'rows': rows}
 
 
 def report_paragraph(report, heading):
@@ -231,7 +295,7 @@ def build_measured(gh200_dir, turing_summary=None, kernel_bench_path=None):
             'run': gh200_dir.name,
             'kernel_bench_run': kernels['run'] if kernels else None,
             'source_path': repo_path(gh200_dir),
-            'source_url': tracked_url(gh200_dir),
+            'source_url': (archived_run(meta.get('slurm_job')) or {}).get('url') or tracked_url(gh200_dir),
             'slurm_job': meta.get('slurm_job'),
             'device': replays[0]['summary']['device'],
             'host': meta.get('host'),
@@ -260,7 +324,7 @@ def build_measured(gh200_dir, turing_summary=None, kernel_bench_path=None):
     }
 
 
-def build(generation_ref=MIDPOINT_COMMIT, gh200=None, turing=None, kernel_bench_path=None):
+def build(generation_ref=MIDPOINT_COMMIT, gh200=None, turing=None, kernel_bench_path=None, fixture=None):
     commit = subprocess.check_output(['git', 'rev-parse', generation_ref], cwd=ROOT, text=True).strip()
     timings = list(csv.DictReader(git_file(commit, TIMING_DIR + '/timings-from-transcript.csv').splitlines()))
     terminal = git_file(commit, TEXT_DIR + '/terminal-output.txt')
@@ -307,8 +371,13 @@ def build(generation_ref=MIDPOINT_COMMIT, gh200=None, turing=None, kernel_bench_
     if 'ERROR SUMMARY: 0 errors' not in memcheck:
         raise ValueError('Missing clean memcheck summary')
     measured = build_measured(gh200, turing, kernel_bench_path) if gh200 else None
-    attention_scope = ('This November 10 run timed the baseline attention kernel only. The naive-versus-fast timings come from the later GH200 kernel benchmark.'
-                       if measured else 'No optimization speedup or continuous-scheduling result has been measured.')
+    if fixture:
+        attention_scope = ('This November 10 run timed the original attention kernel only; the fast kernel did not exist yet. '
+                           'The later GH200 fixture run times both kernels on the same six cases.')
+    elif measured:
+        attention_scope = 'This November 10 run timed the original attention kernel only. The naive-versus-fast timings come from the later GH200 kernel benchmark.'
+    else:
+        attention_scope = 'No optimization speedup or continuous-scheduling result has been measured.'
     bundle = {
         'schema_version': SCHEMA_VERSION,
         'generation': {
@@ -357,6 +426,8 @@ def build(generation_ref=MIDPOINT_COMMIT, gh200=None, turing=None, kernel_bench_
     }
     if measured:
         bundle['measured'] = measured
+    if fixture:
+        bundle['fixture'] = fixture_record(fixture)
     return bundle
 
 
@@ -367,12 +438,15 @@ def main():
                         help='suite run directory (e.g. results/vista-1176854) for the measured replays, ladder, load and kernel tables')
     parser.add_argument('--turing', metavar='SUMMARY_JSON',
                         help='bench/summary.json of the GTX 1650 Ti suite, for the ladder device toggle')
+    parser.add_argument('--fixture', metavar='DIR', default=str(DEFAULT_FIXTURE) if DEFAULT_FIXTURE.is_dir() else None,
+                        help='attention-fixture run folder with attention-fixture-{naive,fast}.json '
+                             f'(default: {DEFAULT_FIXTURE.relative_to(ROOT).as_posix()} if present; pass "" to omit)')
     parser.add_argument('--kernel-bench', metavar='KERNEL_BENCH_JSON',
                         help='attention kernel timings (default: RESULTS_DIR/kernel-bench.json, if present)')
     args = parser.parse_args()
     if (args.turing or args.kernel_bench) and not args.gh200:
         parser.error('--turing and --kernel-bench need --gh200')
-    bundle = build(args.generation_ref, args.gh200, args.turing, args.kernel_bench)
+    bundle = build(args.generation_ref, args.gh200, args.turing, args.kernel_bench, args.fixture or None)
     output = Path(__file__).resolve().parent / 'dist'
     output.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(bundle, ensure_ascii=False, indent=2)
@@ -386,6 +460,9 @@ def main():
                     f'{len(m["ladders"])} ladder(s), {len(m["load"])} load rows, '
                     f'{len(m["kernel_bench"]["rows"]) if "kernel_bench" in m else 0} attention kernel rows'
                     + (f' from {m["kernel_bench"]["run"]}' if 'kernel_bench' in m else ''))
+    if 'fixture' in bundle:
+        f = bundle['fixture']
+        message += f'; attention fixture {f["run"]} ({len(f["reports"]["naive"]["cases"])} cases x 2 kernels)'
     print(message + f'. Bundle: {len(serialized.encode()) / 1024:.0f} KiB.')
 
 

@@ -365,7 +365,7 @@
     "notes": [
       "Synthetic component validation, separate from Rayaan’s full-model run and paged-cache branch.",
       "CUDA-event averages over 20 repetitions after 3 warmups; transfers, allocation and CPU reference are excluded.",
-      "This November 10 run timed the baseline attention kernel only. The naive-versus-fast timings come from the later GH200 kernel benchmark.",
+      "This November 10 run timed the original attention kernel only; the fast kernel did not exist yet. The later GH200 fixture run times both kernels on the same six cases.",
       "Memcheck success applies to the exercised cases; it is not a racecheck or exhaustive proof."
     ]
   },
@@ -374,7 +374,7 @@
       "run": "vista-1177672",
       "kernel_bench_run": "vista-1176854",
       "source_path": "results/vista-1177672",
-      "source_url": null,
+      "source_url": "https://github.com/AndrewYin04/llm-inference-engine/tree/main/docs/validation-results/vista-gh200-20261128",
       "slurm_job": "1177672",
       "device": "NVIDIA GH200 120GB",
       "host": "c642-021.vista.tacc.utexas.edu",
@@ -3678,6 +3678,7 @@
       "timing": "CUDA events around repeated launches on one stream, after warm-up; microseconds per call",
       "run": "vista-1176854",
       "source_path": "results/vista-1176854/kernel-bench.json",
+      "source_url": "https://github.com/AndrewYin04/llm-inference-engine/tree/main/docs/validation-results/vista-gh200-20261128",
       "rows": [
         {
           "phase": "decode",
@@ -3827,5 +3828,428 @@
       "Each replay is the median-throughput repeat of its configuration. Times are milliseconds from the start of the run, rounded to 0.01 ms.",
       "The engine logs admission, first-token and finish times per request, but not slot numbers. Slot lanes are reconstructed: a request takes the lowest free slot when it is admitted, and its slot frees when it finishes."
     ]
+  },
+  "fixture": {
+    "run": "attention-fixture-1177696",
+    "slurm_job": "1177696",
+    "commit": "dea3e73",
+    "device": "NVIDIA GH200 120GB",
+    "operator": "Tu Duong",
+    "source_path": "docs/validation-results/vista-gh200-20261128/attention-fixture-1177696",
+    "source_url": "https://github.com/AndrewYin04/llm-inference-engine/tree/main/docs/validation-results/vista-gh200-20261128/attention-fixture-1177696",
+    "stages": [
+      {
+        "stage": "env",
+        "status": "PASS"
+      },
+      {
+        "stage": "build",
+        "status": "PASS"
+      },
+      {
+        "stage": "contracts",
+        "status": "PASS"
+      }
+    ],
+    "reports": {
+      "naive": {
+        "cases": [
+          {
+            "atol": 0.02,
+            "attention_us": 12.943999469280243,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-16",
+            "context_lengths": [
+              16
+            ],
+            "kernel": "naive",
+            "kv_append_us": 2.7775999158620834,
+            "layer": 0,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 89.92319703102112,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-128",
+            "context_lengths": [
+              128
+            ],
+            "kernel": "naive",
+            "kv_append_us": 2.6528000831604004,
+            "layer": 0,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 353.80640029907227,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-512",
+            "context_lengths": [
+              512
+            ],
+            "kernel": "naive",
+            "kv_append_us": 2.6655999943614006,
+            "layer": 0,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 1678.6975860595703,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-2047",
+            "context_lengths": [
+              2047
+            ],
+            "kernel": "naive",
+            "kv_append_us": 2.590399980545044,
+            "layer": 0,
+            "max_absolute_error": 0.000244140625,
+            "mean_absolute_error": 2.868473529815674e-07,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 1674.6448516845703,
+            "batch_size": 4,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "ragged-4",
+            "context_lengths": [
+              1,
+              17,
+              129,
+              2047
+            ],
+            "kernel": "naive",
+            "kv_append_us": 2.5807999074459076,
+            "layer": 7,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 8192,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3,
+              8,
+              13,
+              2
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 1683.6175918579102,
+            "batch_size": 16,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "ragged-16",
+            "context_lengths": [
+              1,
+              15,
+              16,
+              17,
+              31,
+              32,
+              33,
+              63,
+              64,
+              65,
+              127,
+              128,
+              129,
+              255,
+              512,
+              2047
+            ],
+            "kernel": "naive",
+            "kv_append_us": 2.7424000203609467,
+            "layer": 15,
+            "max_absolute_error": 0.001953125,
+            "mean_absolute_error": 4.323665052652359e-07,
+            "output_values": 32768,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3,
+              8,
+              13,
+              2,
+              7,
+              12,
+              1,
+              6,
+              11,
+              0,
+              5,
+              10,
+              15,
+              4,
+              9,
+              14
+            ],
+            "status": "passed"
+          }
+        ],
+        "compute_capability": "9.0",
+        "cuda_driver": 13040,
+        "cuda_runtime": 12050,
+        "device": "NVIDIA GH200 120GB",
+        "fixture_version": 1,
+        "iterations": 20,
+        "kernel": "naive",
+        "model_weights_required": false,
+        "reference": "independent CPU contiguous history, stable softmax, BF16 rounding",
+        "scope": "model-free KV append and decode attention",
+        "status": "passed",
+        "timing": "CUDA-event mean over repeated resident-data operations; excludes transfers and CPU reference",
+        "warmup_iterations": 3
+      },
+      "fast": {
+        "cases": [
+          {
+            "atol": 0.02,
+            "attention_us": 4.817600175738335,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-16",
+            "context_lengths": [
+              16
+            ],
+            "kernel": "fast",
+            "kv_append_us": 1.8783999606966972,
+            "layer": 0,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 6.13120011985302,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-128",
+            "context_lengths": [
+              128
+            ],
+            "kernel": "fast",
+            "kv_append_us": 1.8352000042796135,
+            "layer": 0,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 12.396799772977829,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-512",
+            "context_lengths": [
+              512
+            ],
+            "kernel": "fast",
+            "kv_append_us": 1.8303999677300453,
+            "layer": 0,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 40.54880142211914,
+            "batch_size": 1,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "single-2047",
+            "context_lengths": [
+              2047
+            ],
+            "kernel": "fast",
+            "kv_append_us": 1.8384000286459923,
+            "layer": 0,
+            "max_absolute_error": 3.0517578125e-05,
+            "mean_absolute_error": 1.4901161193847656e-08,
+            "output_values": 2048,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 40.78879952430725,
+            "batch_size": 4,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "ragged-4",
+            "context_lengths": [
+              1,
+              17,
+              129,
+              2047
+            ],
+            "kernel": "fast",
+            "kv_append_us": 1.85759998857975,
+            "layer": 7,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 8192,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3,
+              8,
+              13,
+              2
+            ],
+            "status": "passed"
+          },
+          {
+            "atol": 0.02,
+            "attention_us": 40.54720103740692,
+            "batch_size": 16,
+            "cache_elements_checked": 536870912,
+            "cache_layout": "fixed per-slot/layer K and V regions; all unused elements checked",
+            "cache_mismatches": 0,
+            "case": "ragged-16",
+            "context_lengths": [
+              1,
+              15,
+              16,
+              17,
+              31,
+              32,
+              33,
+              63,
+              64,
+              65,
+              127,
+              128,
+              129,
+              255,
+              512,
+              2047
+            ],
+            "kernel": "fast",
+            "kv_append_us": 1.950399950146675,
+            "layer": 15,
+            "max_absolute_error": 0.0,
+            "mean_absolute_error": 0.0,
+            "output_values": 32768,
+            "outside_tolerance": 0,
+            "rtol": 0.02,
+            "slots": [
+              3,
+              8,
+              13,
+              2,
+              7,
+              12,
+              1,
+              6,
+              11,
+              0,
+              5,
+              10,
+              15,
+              4,
+              9,
+              14
+            ],
+            "status": "passed"
+          }
+        ],
+        "compute_capability": "9.0",
+        "cuda_driver": 13040,
+        "cuda_runtime": 12050,
+        "device": "NVIDIA GH200 120GB",
+        "fixture_version": 1,
+        "iterations": 20,
+        "kernel": "fast",
+        "model_weights_required": false,
+        "reference": "independent CPU contiguous history, stable softmax, BF16 rounding",
+        "scope": "model-free KV append and decode attention",
+        "status": "passed",
+        "timing": "CUDA-event mean over repeated resident-data operations; excludes transfers and CPU reference",
+        "warmup_iterations": 3
+      }
+    },
+    "report_sha256": {
+      "naive": "47eef50437b82886a69b47df27086880cdc3fef6ee9c25f5533e94bbb57b7b66",
+      "fast": "5b60316b60991e387437777ffe555d596840db27f63cd34880a97d7410e18710"
+    }
   }
 }

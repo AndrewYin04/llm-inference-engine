@@ -134,5 +134,36 @@ class MeasuredTests(unittest.TestCase):
             self.assertEqual(shown['agrees'], row['fast_vs_naive']['agrees'])
 
 
+class FixtureTests(unittest.TestCase):
+    """Both attention-fixture reports are in the bundle byte-for-byte as committed."""
+
+    def test_fixture_reports_are_exact(self):
+        bundle = json.loads((ROOT / 'demo/dist/replay-bundle.json').read_text(encoding='utf-8'))
+        f = bundle.get('fixture')
+        if f is None:
+            self.skipTest('bundle built without the attention fixture')
+        directory = ROOT / f['source_path']
+        for kernel in ('naive', 'fast'):
+            raw = (directory / f'attention-fixture-{kernel}.json').read_bytes()
+            self.assertEqual(f['reports'][kernel], json.loads(raw))
+            self.assertEqual(f['report_sha256'][kernel], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(f['reports'][kernel]['kernel'], kernel)
+            self.assertTrue(all(c['status'] == 'passed' and c['cache_mismatches'] == 0 for c in f['reports'][kernel]['cases']))
+        self.assertEqual([c['case'] for c in f['reports']['naive']['cases']],
+                         [c['case'] for c in f['reports']['fast']['cases']])
+        self.assertEqual((f['slurm_job'], f['commit']), ('1177696', 'dea3e73'))
+        self.assertEqual(f['source_url'], 'https://github.com/AndrewYin04/llm-inference-engine/tree/main/' + f['source_path'])
+
+    def test_suite_runs_link_to_committed_archive(self):
+        bundle = json.loads((ROOT / 'demo/dist/replay-bundle.json').read_text(encoding='utf-8'))
+        m = bundle.get('measured')
+        if m is None:
+            self.skipTest('bundle built without --gh200')
+        archive = 'https://github.com/AndrewYin04/llm-inference-engine/tree/main/docs/validation-results/vista-gh200-20261128'
+        self.assertEqual(m['provenance']['source_url'], archive)
+        if 'kernel_bench' in m:
+            self.assertEqual(m['kernel_bench']['source_url'], archive)
+
+
 if __name__ == '__main__':
     unittest.main()
