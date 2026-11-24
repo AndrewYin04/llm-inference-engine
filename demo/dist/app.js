@@ -360,7 +360,7 @@
     }));
     const agree = k.rows.every(r => r.agrees && r.outside_tolerance === 0);
     $('kernel-eyebrow').textContent = 'KERNEL BENCHMARK · ' + k.device.toUpperCase() + (k.run ? ' · RUN ' + k.run : '');
-    $('kernel-lead').textContent = 'One attention layer call, naive kernel → grouped-query fast kernel. Speedup = naive time ÷ fast time. ' + (agree ? 'Fast and naive outputs agree within tolerance in all ' + k.rows.length + ' cells.' : 'Some cells disagree between kernels; hover for detail.');
+    $('kernel-lead').textContent = 'One attention layer call, original (naive) kernel → grouped-query fast kernel, over more query-row and context combinations than the fixture. Speedup = naive time ÷ fast time. ' + (agree ? 'Fast and naive outputs agree within tolerance in all ' + k.rows.length + ' cells.' : 'Some cells disagree between kernels; hover for detail.');
     $('kernel-note').textContent = k.timing.charAt(0).toUpperCase() + k.timing.slice(1) + '. Compute capability ' + k.compute_capability + '. Source: ' + k.source_path + '.';
   }
 
@@ -372,11 +372,12 @@
       items.push('The fixed-versus-continuous replay uses one workload: ' + m.provenance.workload.requests + ' requests arriving together, random-token prompts, EOS ignored. Arrivals spread over time appear only in the offered-load table.');
       items.push('Each replay and ladder bar is the median of ' + m.provenance.repeats + ' repeats on one node. No confidence intervals are shown.');
       if (ref) items.push('The “optimized engine” replay uses the custom GEMM, which is not the fastest GH200 configuration: ' + ref.config + ' reaches ' + fmtInt(ref.tokens_per_second) + ' tok/s against ' + fmtInt(cont.summary.tokens_per_second) + '.');
-      items.push('Kernel-benchmark speedups are isolated kernel timings. They do not carry over one-to-one to engine throughput.');
+      items.push('Kernel-benchmark and fixture speedups are isolated kernel timings. They do not carry over one-to-one to engine throughput.');
       if (turing && turing.tree_clean === false) items.push('The ' + turing.label + ' suite ran from commit ' + short(turing.commit) + ' with uncommitted changes in the working tree.');
     } else {
       items.push('Continuous batching is illustrated here but this bundle contains no measured continuous-batching run.');
     }
+    if (data.fixture) items.push('The GH200 attention fixture run (' + (data.fixture.slurm_job ? 'job ' + data.fixture.slurm_job : data.fixture.run) + ') ran the ' + data.fixture.stages.map(x => x.stage).join(', ') + ' stages. Its sanitizer status is not recorded; the memcheck result shown belongs to the November 10 record.');
     items.push('The November 10 midpoint replay is a single unwarmed smoke run.');
     items.push('Component checks and sanitizer success cover exercised cases, not all possible inputs.');
     replace('claim-limits', ...items.map(t => el('li', '', t)));
@@ -400,41 +401,111 @@
     replace('responses', grid, sourceLink(sample.source_url));
   }
   function detailRow(label,value) { const row = el('div','detail-row'); row.append(el('span','',label),el('strong','',value)); return row; }
+  // ---- Attention lab: GH200 fixture (both kernels) or the Nov 10 record ----
+  let attSource = 'fixture';
+  // Rows in a common shape: `naive` always present, `fast` only in the fixture.
+  function attentionRows() {
+    if (attSource === 'fixture' && data.fixture) return C.fixtureCases(data.fixture);
+    return data.attention.report.cases.map(c => ({case: c.case, batch_size: c.batch_size, context_lengths: c.context_lengths, slots: c.slots, layer: c.layer, naive: c, fast: null, speedup: null}));
+  }
+  const errText = (v, digits = 2) => v === 0 ? '0' : v.toExponential(digits);
+  function setAttSource(name) {
+    attSource = data.fixture ? name : 'midpoint';
+    setPressed('[data-att-source]', 'attSource', attSource);
+    selectedCase = attentionRows().length - 1;
+    renderAttention();
+  }
   function renderAttention() {
-    const a = data.attention, report = a.report, cases = report.cases, c = cases[selectedCase];
-    const passed = cases.filter(x => x.status==='passed').length;
-    document.querySelector('#view-attention .badge').textContent = passed+' / '+cases.length+' cases passed';
-    const values = document.querySelectorAll('#view-attention .metric-value');
-    values[0].replaceChildren(document.createTextNode(cases.reduce((n,x)=>n+x.cache_mismatches,0)+' '),el('small','','mismatches'));
-    values[1].replaceChildren(document.createTextNode(cases.reduce((n,x)=>n+x.outside_tolerance,0)+' '),el('small','','outside tolerance'));
-    values[2].textContent = a.memcheck === 'ERROR SUMMARY: 0 errors' ? 'Clean' : 'Unverified';
-    values[3].replaceChildren(document.createTextNode(report.iterations+' '),el('small','','repetitions'));
-    const rows = cases.map((item,i) => {
-      const row = el('tr',i===selectedCase?'selected':'');
-      const td = el('td'), button = el('button','case-button',item.case); button.type='button'; button.setAttribute('aria-pressed',String(i===selectedCase)); button.addEventListener('click',()=>{selectedCase=i;renderAttention();}); td.append(button); row.append(td);
-      const lo=Math.min(...item.context_lengths),hi=Math.max(...item.context_lengths);
-      [item.batch_size,lo===hi?lo:lo+'–'+hi,fmt(item.attention_us)+' µs',fmt(item.kv_append_us)+' µs',item.max_absolute_error===0?'0':item.max_absolute_error.toExponential(2)].forEach(v=>row.append(el('td','mono',v)));
+    $('attention-source').hidden = !data.fixture;
+    if (!data.fixture) attSource = 'midpoint';
+    const fixture = attSource === 'fixture', rows = attentionRows(), a = data.attention, f = data.fixture;
+    selectedCase = Math.min(selectedCase, rows.length - 1);
+    const c = rows[selectedCase];
+    const metric = (label, value, unit, context) => { const n = el('div', 'metric'), v = el('div', 'metric-value' + (unit === null ? ' metric-word' : '')); v.append(document.createTextNode(value + (unit ? ' ' : ''))); if (unit) v.append(el('small', '', unit)); n.append(el('span', 'metric-label', label), v, el('span', 'metric-context', context)); return n; };
+    if (fixture) {
+      const sum = C.fixtureSummary(f), longest = rows.reduce((x, y) => Math.max(...y.context_lengths) > Math.max(...x.context_lengths) || (Math.max(...y.context_lengths) === Math.max(...x.context_lengths) && y.batch_size < x.batch_size) ? y : x);
+      const report = f.reports.fast;
+      $('attention-badge').textContent = sum.passed + ' / ' + sum.runs + ' kernel-case runs passed';
+      $('attention-eyebrow').textContent = 'TU’S ATTENTION FIXTURE · ' + f.device.toUpperCase() + (f.slurm_job ? ' · JOB ' + f.slurm_job : '');
+      replace('attention-metrics',
+        metric('CACHE ISOLATION', sum.cacheMismatches, 'mismatches', 'Every cache element checked, both kernels, all ' + rows.length + ' cases'),
+        metric('NUMERICAL CORRECTNESS', sum.outsideTolerance, 'outside tolerance', 'Against an independent CPU reference'),
+        metric('FAST ÷ ORIGINAL AT ' + fmtInt(Math.max(...longest.context_lengths)) + ' TOKENS', fmt(longest.speedup, 1) + '×', null, fmt(longest.naive.attention_us, 1) + ' → ' + fmt(longest.fast.attention_us, 1) + ' µs (' + longest.case + ')'),
+        metric('MEASUREMENT PROTOCOL', report.iterations, 'repetitions', report.warmup_iterations + ' warmups · resident device buffers'));
+      $('attention-chart-eyebrow').textContent = 'SINGLE-REQUEST SCALING · BOTH KERNELS';
+      $('attention-chart-title').textContent = 'The original kernel grows with history; the fast one stays small.';
+      $('attention-chart-note').textContent = 'One request at each measured context length, CUDA-event means. Connected points guide the eye; one run, without uncertainty intervals. Hover a point for its value.';
+      $('attention-table-title').textContent = 'Inspect the ' + rows.length + ' test cases, both kernels';
+      $('attention-notice').replaceChildren(el('strong', '', 'Component study. '), document.createTextNode('These cases run the attention fixture alone: no model weights, a fixed per-slot cache, and the same inputs for both kernels. Isolated kernel speedups do not add up to an end-to-end speedup; the optimization ladder shows whole-engine throughput. The November 10 midpoint record, which timed only the original kernel, stays available above.'));
+      replace('attention-head', (() => { const tr = el('tr'); ['Case', 'Requests', 'Context', 'Original', 'Fast', 'Speedup', 'Max error (orig / fast)', 'Cache mismatches'].forEach(t => tr.append(el('th', '', t))); return tr; })());
+    } else {
+      const cases = a.report.cases, passed = cases.filter(x => x.status === 'passed').length;
+      $('attention-badge').textContent = passed + ' / ' + cases.length + ' cases passed';
+      $('attention-eyebrow').textContent = 'MIDPOINT RECORD · NOVEMBER 10 · ORIGINAL KERNEL ONLY';
+      replace('attention-metrics',
+        metric('CACHE ISOLATION', cases.reduce((n, x) => n + x.cache_mismatches, 0), 'mismatches', 'Full 1 GiB checked in every case'),
+        metric('NUMERICAL CORRECTNESS', cases.reduce((n, x) => n + x.outside_tolerance, 0), 'outside tolerance', 'Independent scalar CPU reference'),
+        metric('MEMCHECK', a.memcheck === 'ERROR SUMMARY: 0 errors' ? 'Clean' : 'Unverified', null, 'Compute Sanitizer · 0 errors'),
+        metric('MEASUREMENT PROTOCOL', a.report.iterations, 'repetitions', a.report.warmup_iterations + ' warmups · resident device buffers'));
+      $('attention-chart-eyebrow').textContent = 'SINGLE-REQUEST SCALING';
+      $('attention-chart-title').textContent = 'More history. More attention work.';
+      $('attention-chart-note').textContent = 'Four measured context lengths. Connected points guide the eye; this is one run, without uncertainty intervals.';
+      $('attention-table-title').textContent = 'Inspect the ' + cases.length + ' test cases';
+      $('attention-notice').replaceChildren(el('strong', '', 'Midpoint record. '), document.createTextNode('These November 10 results use a fixed 1 GiB cache on feature/tu-attention-checkpoint and time the original kernel only; the fast kernel did not exist yet. ' + (data.fixture ? 'The GH200 fixture run above times both kernels on the same cases.' : '')));
+      replace('attention-head', (() => { const tr = el('tr'); ['Case', 'Requests', 'Context', 'Attention', 'KV append', 'Max error'].forEach(t => tr.append(el('th', '', t))); return tr; })());
+    }
+    replace('attention-cases', ...rows.map((item, i) => {
+      const row = el('tr', i === selectedCase ? 'selected' : '');
+      const td = el('td'), button = el('button', 'case-button', item.case); button.type = 'button'; button.setAttribute('aria-pressed', String(i === selectedCase)); button.addEventListener('click', () => { selectedCase = i; renderAttention(); }); td.append(button); row.append(td);
+      const lo = Math.min(...item.context_lengths), hi = Math.max(...item.context_lengths);
+      const cells = fixture
+        ? [item.batch_size, lo === hi ? lo : lo + '–' + hi, fmt(item.naive.attention_us) + ' µs', fmt(item.fast.attention_us) + ' µs', fmt(item.speedup, 1) + '×', errText(item.naive.max_absolute_error) + ' / ' + errText(item.fast.max_absolute_error), item.naive.cache_mismatches + ' / ' + item.fast.cache_mismatches]
+        : [item.batch_size, lo === hi ? lo : lo + '–' + hi, fmt(item.naive.attention_us) + ' µs', fmt(item.naive.kv_append_us) + ' µs', errText(item.naive.max_absolute_error)];
+      cells.forEach(v => row.append(el('td', 'mono', v)));
       return row;
-    }); replace('attention-cases',...rows);
-    const heading=el('div','case-heading');heading.append(el('span','eyebrow','SELECTED CASE'),el('h2','case-title',c.case));
-    const timing=el('div','case-time');timing.append(document.createTextNode(fmt(c.attention_us)),el('small','',' µs attention'));
-    const mini=el('div','mini-slots');
-    for(let i=0;i<16;i++){const used=c.slots.includes(i),n=el('div','mini-slot'+(used?' used':''),String(i).padStart(2,'0'));n.title='Slot '+i+(used?' · context '+c.context_lengths[c.slots.indexOf(i)]:' · untouched');mini.append(n);}
-    replace('case-detail',heading,timing,detailRow('Requests / layer',c.batch_size+' / '+c.layer),detailRow('KV append',fmt(c.kv_append_us)+' µs'),detailRow('Max absolute error',c.max_absolute_error===0?'0':c.max_absolute_error.toExponential(3)),detailRow('Cache mismatches',c.cache_mismatches),mini,el('p','fine-print','Highlighted cache slots contain active requests. All unused cache elements were checked for unintended writes.'));
+    }));
+    const heading = el('div', 'case-heading'); heading.append(el('span', 'eyebrow', 'SELECTED CASE'), el('h2', 'case-title', c.case));
+    const timing = el('div', 'case-time');
+    const details = [detailRow('Requests / layer', c.batch_size + ' / ' + c.layer)];
+    if (fixture) {
+      timing.append(document.createTextNode(fmt(c.fast.attention_us)), el('small', '', ' µs fast · ' + fmt(c.naive.attention_us) + ' µs original'));
+      details.push(detailRow('Speedup', fmt(c.speedup, 1) + '×'), detailRow('KV append (orig / fast)', fmt(c.naive.kv_append_us) + ' / ' + fmt(c.fast.kv_append_us) + ' µs'), detailRow('Max abs error (orig / fast)', errText(c.naive.max_absolute_error, 3) + ' / ' + errText(c.fast.max_absolute_error, 3)), detailRow('Cache mismatches (orig / fast)', c.naive.cache_mismatches + ' / ' + c.fast.cache_mismatches));
+    } else {
+      timing.append(document.createTextNode(fmt(c.naive.attention_us)), el('small', '', ' µs attention'));
+      details.push(detailRow('KV append', fmt(c.naive.kv_append_us) + ' µs'), detailRow('Max absolute error', errText(c.naive.max_absolute_error, 3)), detailRow('Cache mismatches', c.naive.cache_mismatches));
+    }
+    const mini = el('div', 'mini-slots');
+    for (let i = 0; i < 16; i++) { const used = c.slots.includes(i), n = el('div', 'mini-slot' + (used ? ' used' : ''), String(i).padStart(2, '0')); n.title = 'Slot ' + i + (used ? ' · context ' + c.context_lengths[c.slots.indexOf(i)] : ' · untouched'); mini.append(n); }
+    replace('case-detail', heading, timing, ...details, mini, el('p', 'fine-print', 'Highlighted cache slots contain active requests. All unused cache elements were checked for unintended writes.'));
     drawChart();
   }
   function drawChart() {
-    const box=$('attention-chart');if(box.clientWidth<1)return;
-    const points=data.attention.report.cases.map((c,i)=>({...c,index:i})).filter(c=>c.batch_size===1).sort((a,b)=>a.context_lengths[0]-b.context_lengths[0]);
-    const width=box.clientWidth,height=280,p={l:49,r:18,t:20,b:44},xMax=Math.max(2048,...points.map(c=>c.context_lengths[0])),yMax=Math.ceil(Math.max(...points.map(c=>c.attention_us))/500)*500;
-    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('role','group');svg.setAttribute('aria-label','Measured single-request attention time against context length');
-    function s(tag,attrs,text){const n=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));if(text!==undefined)n.textContent=text;svg.append(n);return n;}
-    const x=n=>p.l+n/xMax*(width-p.l-p.r),y=n=>height-p.b-n/yMax*(height-p.b-p.t);
-    for(let n=0;n<=4;n++){const val=yMax*n/4;s('line',{x1:p.l,x2:width-p.r,y1:y(val),y2:y(val),stroke:'#303a33','stroke-dasharray':'3 5'});s('text',{x:p.l-10,y:y(val)+3,fill:'#a2afa5','text-anchor':'end','font-size':9,'font-family':'monospace'},fmt(val,0));}
-    [0,512,1024,1536,2048].filter(n=>n<=xMax).forEach(n=>s('text',{x:x(n),y:height-23,fill:'#a2afa5','text-anchor':'middle','font-size':9,'font-family':'monospace'},String(n)));
-    s('text',{x:p.l,y:11,fill:'#a2afa5','font-size':9,'font-family':'monospace'},'ATTENTION (µs)');s('text',{x:width-p.r,y:height-3,fill:'#a2afa5','text-anchor':'end','font-size':9,'font-family':'monospace'},'CONTEXT (tokens)');
-    s('polyline',{points:points.map(c=>x(c.context_lengths[0])+','+y(c.attention_us)).join(' '),fill:'none',stroke:'#76c7b4','stroke-width':2});
-    points.forEach(c=>{const circle=s('circle',{cx:x(c.context_lengths[0]),cy:y(c.attention_us),r:c.index===selectedCase?7:5,fill:c.index===selectedCase?'#eda36d':'#76c7b4',stroke:'#171d1a','stroke-width':2,tabindex:0,role:'button','aria-label':c.case+': '+fmt(c.attention_us)+' microseconds',class:'chart-point'});const title=document.createElementNS(ns,'title');title.textContent=c.case+' · '+fmt(c.attention_us)+' µs';circle.append(title);const choose=()=>{selectedCase=c.index;renderAttention();};circle.addEventListener('click',choose);circle.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}});});box.replaceChildren(svg);
+    const box = $('attention-chart'); if (box.clientWidth < 1) return;
+    const rows = attentionRows().map((c, i) => ({...c, index: i})).filter(c => c.batch_size === 1).sort((a, b) => a.context_lengths[0] - b.context_lengths[0]);
+    const series = [{key: 'naive', label: attSource === 'fixture' && data.fixture ? 'original' : 'attention', color: '#76c7b4'}];
+    if (rows.length && rows[0].fast) series.push({key: 'fast', label: 'fast', color: '#c8b3d9'});
+    const width = box.clientWidth, height = 280, p = {l: 49, r: 60, t: 20, b: 44}, xMax = Math.max(2048, ...rows.map(c => c.context_lengths[0]));
+    const yMax = Math.ceil(Math.max(...rows.flatMap(c => series.map(s => c[s.key].attention_us))) / 500) * 500;
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'Measured single-request attention time against context length');
+    function s(tag, attrs, text) { const n = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); if (text !== undefined) n.textContent = text; svg.append(n); return n; }
+    const x = n => p.l + n / xMax * (width - p.l - p.r), y = n => height - p.b - n / yMax * (height - p.b - p.t);
+    const label = {fill: '#a2afa5', 'font-size': 9, 'font-family': 'monospace'};
+    for (let n = 0; n <= 4; n++) { const val = yMax * n / 4; s('line', {x1: p.l, x2: width - p.r, y1: y(val), y2: y(val), stroke: '#303a33', 'stroke-dasharray': '3 5'}); s('text', {...label, x: p.l - 10, y: y(val) + 3, 'text-anchor': 'end'}, fmt(val, 0)); }
+    [0, 512, 1024, 1536, 2048].filter(n => n <= xMax).forEach(n => s('text', {...label, x: x(n), y: height - 23, 'text-anchor': 'middle'}, String(n)));
+    s('text', {...label, x: p.l, y: 11}, 'ATTENTION (µs)'); s('text', {...label, x: width - p.r, y: height - 3, 'text-anchor': 'end'}, 'CONTEXT (tokens)');
+    for (const se of series) {
+      s('polyline', {points: rows.map(c => x(c.context_lengths[0]) + ',' + y(c[se.key].attention_us)).join(' '), fill: 'none', stroke: se.color, 'stroke-width': 2});
+      const last = rows[rows.length - 1];
+      if (series.length > 1 && last) s('text', {x: x(last.context_lengths[0]) + 10, y: y(last[se.key].attention_us) + 3, fill: '#edf0e9', 'font-size': 10, 'font-family': 'monospace'}, se.label);
+      rows.forEach(c => {
+        const selected = c.index === selectedCase, v = c[se.key].attention_us;
+        const circle = s('circle', {cx: x(c.context_lengths[0]), cy: y(v), r: selected ? 7 : 5, fill: selected ? '#eda36d' : se.color, stroke: '#171d1a', 'stroke-width': 2, tabindex: 0, role: 'button', 'aria-label': c.case + ' ' + se.label + ': ' + fmt(v) + ' microseconds', class: 'chart-point'});
+        const title = document.createElementNS(ns, 'title'); title.textContent = c.case + ' · ' + se.label + ' · ' + fmt(v) + ' µs'; circle.append(title);
+        const choose = () => { selectedCase = c.index; renderAttention(); };
+        circle.addEventListener('click', choose); circle.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+      });
+    }
+    box.replaceChildren(svg);
   }
   function stopSim(){clearInterval(simTimer);simTimer=null;$('sim-play').textContent='▶ Play illustration';}
   // This clock counts illustrative iterations, not measured GPU time.
@@ -459,35 +530,41 @@
   }
   function stepSim(){simStep++;renderSim();}
   function toggleSim(){if(simTimer){stopSim();return;}const budgets=workloads[$('sim-workload').value];if(simStep>=C.makespan(budgets,Number($('sim-capacity').value),false))simStep=0;$('sim-play').textContent='Ⅱ Pause illustration';renderSim();simTimer=setInterval(stepSim,$('sim-workload').value==='recorded'?90:650);}
-  function sourceLink(url){const link=el('a','evidence-link','Inspect committed source ↗');try{const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.hostname!=='github.com')throw Error();link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';}catch{link.removeAttribute('href');link.textContent='Source URL unavailable';}return link;}
+  function sourceLink(url,text){const link=el('a','evidence-link',text||'Inspect committed source ↗');try{const parsed=new URL(url);if(parsed.protocol!=='https:'||parsed.hostname!=='github.com')throw Error();link.href=parsed.href;link.target='_blank';link.rel='noopener noreferrer';}catch{link.removeAttribute('href');link.textContent='Source URL unavailable';}return link;}
   function renderEvidence(){
     const g=data.generation,a=data.attention,m=data.measured;
-    function card(eyebrow,title,rows,checks,url,path){const n=el('article','panel evidence-card');n.append(el('span','eyebrow',eyebrow),el('h2','',title));rows.forEach(([label,value])=>n.append(detailRow(label,value)));const ul=el('ul','check-list');checks.forEach(t=>ul.append(el('li','',t)));n.append(ul,url||!path?sourceLink(url):el('p','fine-print','Not in the repository. Local folder: '+path));return n;}
+    function card(eyebrow,title,rows,checks,url,path,linkText){const n=el('article','panel evidence-card');n.append(el('span','eyebrow',eyebrow),el('h2','',title));rows.forEach(([label,value])=>n.append(detailRow(label,value)));const ul=el('ul','check-list');checks.forEach(t=>ul.append(el('li','',t)));n.append(ul,url||!path?sourceLink(url,linkText):el('p','fine-print','Not in the repository. Local folder: '+path));return n;}
     const cards=[];
     if(m){
       const p=m.provenance,reps=m.replays.map(r=>r.config+' r'+r.repeat).join(', ');
       cards.push(card('GH200 SUITE RUN · '+p.run,'Fixed vs continuous, ladder, offered load',[
         ['GPU',p.device],['Model',p.model+' · '+p.precision],['Slurm job',p.slurm_job||'—'],['Host',p.host||'—'],['Tested commit',short(p.commit)+(p.tree_clean===false?' + uncommitted changes':p.tree_clean?' · clean tree':'')],['Recorded',p.date_utc||'—'],['Engine SHA-256',short(p.engine_sha256)],['Results folder',p.source_path]
-      ],[p.workload.requests+' requests · '+fmtInt(p.workload.prompt_tokens)+' prompt tokens · '+fmtInt(p.workload.output_tokens)+' output tokens per configuration','Replays (median-throughput repeat of '+p.repeats+'): '+reps,'Slot lanes reconstructed from admission and finish times',m.load?m.load.length+' offered-load runs (Poisson arrivals)':'No offered-load table'],p.source_url,p.source_path));
+      ],[p.workload.requests+' requests · '+fmtInt(p.workload.prompt_tokens)+' prompt tokens · '+fmtInt(p.workload.output_tokens)+' output tokens per configuration','Replays (median-throughput repeat of '+p.repeats+'): '+reps,'Slot lanes reconstructed from admission and finish times',m.load?m.load.length+' offered-load runs (Poisson arrivals)':'No offered-load table'],p.source_url,p.source_path,p.source_url&&!p.source_url.includes(p.run)?'Inspect committed run archive ↗':undefined));
       for(const l of m.ladders.filter(l=>l.key!=='gh200'))cards.push(card(l.label.toUpperCase()+' SUITE RUN','Optimization ladder on a second GPU',[
         ['GPU',l.device],['Tested commit',short(l.commit)+(l.tree_clean===false?' + uncommitted changes':l.tree_clean?' · clean tree':'')],['Recorded',l.date_utc||'—'],['Summary',l.source_path]
       ],[l.rows.length+' ladder configurations · median of '+l.repeats+' repeats','Same '+l.workload.requests+'-request workload as the GH200 ladder'],l.source_url,l.source_path));
       if(m.kernel_bench)cards.push(card('KERNEL BENCHMARK · '+m.kernel_bench.run,'Naive vs fast attention',[
         ['GPU',m.kernel_bench.device],['Compute capability',m.kernel_bench.compute_capability],['File',m.kernel_bench.source_path]
-      ],[m.kernel_bench.rows.length+' phase / row / context cells',m.kernel_bench.rows.every(r=>r.agrees)?'Fast output agrees with naive in every cell':'Some cells disagree',m.kernel_bench.timing],null,m.kernel_bench.source_path));
+      ],[m.kernel_bench.rows.length+' phase / row / context cells',m.kernel_bench.rows.every(r=>r.agrees)?'Fast output agrees with naive in every cell':'Some cells disagree',m.kernel_bench.timing],m.kernel_bench.source_url,m.kernel_bench.source_path,'Inspect committed run archive ↗'));
     }
+    const f=data.fixture;
+    if(f){const sum=C.fixtureSummary(f),rows=C.fixtureCases(f),longest=rows.find(r=>r.case==='single-2047');
+      cards.push(card('ATTENTION FIXTURE · '+f.run,'Cache + attention, both kernels',[
+        ['Run owner',f.operator],['GPU',f.device],['Slurm job',f.slurm_job||'—'],['Tested commit',f.commit||'unrecorded'],['Stages',f.stages.map(x=>x.stage+' '+x.status).join(' · ')||'—'],['Folder',f.source_path]
+      ],[sum.passed+' / '+sum.runs+' kernel-case runs passed ('+rows.length+' cases × 2 kernels)',sum.cacheMismatches+' cache mismatches · '+sum.outsideTolerance+' outputs outside tolerance',...(longest?['single-2047: original '+fmt(longest.naive.attention_us,1)+' µs, fast '+fmt(longest.fast.attention_us,1)+' µs ('+fmt(longest.speedup,1)+'×)']:[]),f.reports.fast.iterations+' timed repetitions · '+f.reports.fast.warmup_iterations+' warmups'],f.source_url,f.source_path));}
     replace('evidence-records',...cards,card('MIDPOINT RECORDING · NOV 10','Recorded fixed-batch schedule',[
       ['Run owner',g.operator],['Model',g.model+' · '+g.precision],['GPU',g.summary.device],['Cache layout',g.cache_layout],['Branch',g.branch],['Evidence commit',g.evidence_commit.slice(0,7)],['Tested source',g.tested_source]
-    ],[...(g.reference ? [g.reference.greedy_matches+' / '+g.reference.comparisons+' greedy reference choices matched'] : []),g.requests.length+' recorded requests · '+g.summary.output_tokens+' generated tokens','Serial prefill · fixed-batch decode'],g.source_url),card('CUDA COMPONENT VALIDATION','Cache + attention',[
+    ],[...(g.reference ? [g.reference.greedy_matches+' / '+g.reference.comparisons+' greedy reference choices matched'] : []),g.requests.length+' recorded requests · '+g.summary.output_tokens+' generated tokens','Serial prefill · fixed-batch decode'],g.source_url),card('MIDPOINT RECORD · CUDA COMPONENT','Cache + attention, original kernel',[
       ['Run owner',a.operator],['GPU',a.report.device],['Cache layout',a.cache_layout],['Branch',a.branch],['Tested commit',a.tested_commit.slice(0,7)],['Toolchain',a.toolchain]
     ],[a.report.cases.filter(c=>c.status==='passed').length+' / '+a.report.cases.length+' scalar-reference cases passed',a.memcheck,a.report.iterations+' timed repetitions · '+a.report.warmup_iterations+' warmups'],a.source_url));
   }
   function dialog(title,paragraphs){document.querySelector('.dialog-heading h2').textContent=title;replace('dialog-content',...paragraphs.map(t=>el('p','',t)));$('about-dialog').showModal();}
-  function loadBundle(bundle){C.validateBundle(bundle);pauseReplay();pauseMeasured();stopSim();data=bundle;prepareReplay();$('timeline-zoom').value='full';pauseReplay();selectedCase=data.attention.report.cases.length-1;renderReplay();prepareMeasured();setSource(data.measured?'measured':'midpoint');renderLadder();renderKernelBench();renderAttention();renderEvidence();claimLimits();}
+  function loadBundle(bundle){C.validateBundle(bundle);pauseReplay();pauseMeasured();stopSim();data=bundle;prepareReplay();$('timeline-zoom').value='full';pauseReplay();selectedCase=data.attention.report.cases.length-1;renderReplay();prepareMeasured();setSource(data.measured?'measured':'midpoint');renderLadder();renderKernelBench();setAttSource(data.fixture?'fixture':'midpoint');renderEvidence();claimLimits();}
   document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.goto)));
   window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));
   document.querySelectorAll('[data-source]').forEach(b=>b.addEventListener('click',()=>setSource(b.dataset.source)));
+  document.querySelectorAll('[data-att-source]').forEach(b=>b.addEventListener('click',()=>setAttSource(b.dataset.attSource)));
   document.querySelectorAll('[data-engine]').forEach(b=>b.addEventListener('click',()=>setEngine(b.dataset.engine)));
   $('m-play').addEventListener('click',toggleMeasured);
   $('m-reset').addEventListener('click',()=>{mTime=0;pauseMeasured();renderMeasuredTime();});
@@ -535,5 +612,5 @@
     if(e.key==='ArrowRight'&&(view==='replay'||view==='scheduler')){e.preventDefault();measuredReplay?mNextEvent():view==='replay'?nextEvent():stepSim();}
   });
   new ResizeObserver(()=>{if(view==='attention')drawChart();}).observe($('attention-chart'));
-  prepareReplay();renderReplay();prepareMeasured();setSource(data.measured?'measured':'midpoint');renderLadder();renderKernelBench();renderAttention();renderEvidence();claimLimits();renderSim();showView(location.hash.slice(1));
+  prepareReplay();renderReplay();prepareMeasured();setSource(data.measured?'measured':'midpoint');renderLadder();renderKernelBench();setAttSource(data.fixture?'fixture':'midpoint');renderEvidence();claimLimits();renderSim();showView(location.hash.slice(1));
 })();
