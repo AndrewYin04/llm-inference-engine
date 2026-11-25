@@ -1,0 +1,4 @@
+stage	status	seconds
+env	PASS	22
+build	PASS	10
+contracts	PASS	9

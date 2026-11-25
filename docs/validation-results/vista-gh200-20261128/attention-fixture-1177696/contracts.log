@@ -1,0 +1,16 @@
+single-16: "passed"
+single-128: "passed"
+single-512: "passed"
+single-2047: "passed"
+ragged-4: "passed"
+ragged-16: "passed"
+single-16: "passed"
+single-128: "passed"
+single-512: "passed"
+single-2047: "passed"
+ragged-4: "passed"
+ragged-16: "passed"
+near tie accepted: Batching or slot reuse (token 323 instead of 2930; expected logits 12.437500 vs 12.375000)
+passed base contracts, baseline and optimized kernels
+near ties accepted: 1
+{"status":"passed"}
