@@ -1,0 +1,26 @@
+job 1177696 on c642-012.vista.tacc.utexas.edu, started Sat Nov 28 03:12:48 PM CST 2026
+found compute-sanitizer at /home1/apps/nvidia/Linux_aarch64/24.7/cuda/12.5/compute-sanitizer/compute-sanitizer
+found nsys at /home1/apps/nvidia/Linux_aarch64/24.7/profilers/Nsight_Systems/target-linux-sbsa-armv8/nsys
+found ncu at /home1/apps/nvidia/Linux_aarch64/24.7/profilers/Nsight_Compute/ncu
+== env
+   PASS (22 s), log: /home1/11823/andrewyin/multithreaded/llm-inference-engine/results/vista-1177696/env.log
+   | + sha256sum /scratch/11823/andrewyin/models/Llama-3.2-1B-Instruct/model.safetensors /scratch/11823/andrewyin/models/Llama-3.2-1B-Instruct/config.json
+   | 1ff795ff6a07e6a68085d206fb84417da2f083f68391c2843cd2b8ac6df8538f  /scratch/11823/andrewyin/models/Llama-3.2-1B-Instruct/model.safetensors
+   | dfb67fd8afe73a1c75245824ef9d64a6ba8983025447e3bf76aa1ea57ee46152  /scratch/11823/andrewyin/models/Llama-3.2-1B-Instruct/config.json
+== build
+   PASS (10 s), log: /home1/11823/andrewyin/multithreaded/llm-inference-engine/results/vista-1177696/build.log
+   | [ 95%] Built target attention_fixture_test
+   | [100%] Linking CUDA executable attention_demo
+   | [100%] Built target attention_demo
+== contracts
+   PASS (9 s), log: /home1/11823/andrewyin/multithreaded/llm-inference-engine/results/vista-1177696/contracts.log
+   | passed base contracts, baseline and optimized kernels
+   | near ties accepted: 1
+   | {"status":"passed"}
+
+stage      status  seconds
+env        PASS    22
+build      PASS    10
+contracts  PASS    9
+results: /home1/11823/andrewyin/multithreaded/llm-inference-engine/results/vista-1177696
+finished Sat Nov 28 03:13:30 PM CST 2026 with status 0

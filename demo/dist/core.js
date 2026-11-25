@@ -178,6 +178,46 @@
         k.rows.some(r => !r || !['decode', 'prefill'].includes(r.phase) || !Number.isInteger(r.rows) || !Number.isInteger(r.context) ||
           !num(r.naive_us) || !num(r.fast_us) || !num(r.speedup) || typeof r.agrees !== 'boolean'))) fail();
   }
+  function validateReport(report, fail) {
+    const strings = (obj, keys) => obj && keys.every(k => typeof obj[k] === 'string' && obj[k].length < 100000);
+    if (!report || !strings(report,['device','status']) || !Number.isInteger(report.iterations) || report.iterations < 1 || !Number.isInteger(report.warmup_iterations) || report.warmup_iterations < 0) fail();
+    const cases = report.cases;
+    if (!Array.isArray(cases) || !cases.length || cases.length > 256) fail();
+    for (const c of cases) {
+      if (typeof c.case !== 'string' || !Number.isInteger(c.batch_size) || c.batch_size < 1 || c.batch_size > 16 ||
+          !Array.isArray(c.slots) || c.slots.length !== c.batch_size || new Set(c.slots).size !== c.batch_size || c.slots.some(n=>!Number.isInteger(n)||n<0||n>15) ||
+          !Number.isInteger(c.layer) || c.layer < 0 || c.layer > 15 || typeof c.status !== 'string' ||
+          !Array.isArray(c.context_lengths) || c.context_lengths.length !== c.batch_size ||
+          c.context_lengths.some(n => !Number.isInteger(n) || n < 1 || n > 2048) ||
+          !Number.isFinite(c.attention_us) || c.attention_us < 0 || !Number.isFinite(c.kv_append_us) || c.kv_append_us < 0 ||
+          !Number.isFinite(c.max_absolute_error) || !Number.isInteger(c.cache_mismatches) || !Number.isInteger(c.outside_tolerance)) fail();
+    }
+  }
+  function validateFixture(f, strings, fail) {
+    if (!f || !strings(f, ['run', 'device', 'source_path']) || !f.reports) fail();
+    const naive = f.reports.naive, fast = f.reports.fast;
+    validateReport(naive, fail); validateReport(fast, fail);
+    if (naive.kernel !== 'naive' || fast.kernel !== 'fast' || naive.cases.length !== fast.cases.length ||
+        naive.cases.some((c, i) => c.case !== fast.cases[i].case || c.batch_size !== fast.cases[i].batch_size)) fail();
+  }
+  // One row per fixture case with both kernels side by side. Speedup is
+  // original (naive) attention time divided by fast attention time.
+  function fixtureCases(fixture) {
+    const fast = fixture.reports.fast.cases;
+    return fixture.reports.naive.cases.map((n, i) => ({
+      case: n.case, batch_size: n.batch_size, context_lengths: n.context_lengths, slots: n.slots, layer: n.layer,
+      naive: n, fast: fast[i], speedup: fast[i].attention_us > 0 ? n.attention_us / fast[i].attention_us : null,
+    }));
+  }
+  function fixtureSummary(fixture) {
+    const runs = ['naive', 'fast'].flatMap(k => fixture.reports[k].cases);
+    return {
+      runs: runs.length,
+      passed: runs.filter(c => c.status === 'passed').length,
+      cacheMismatches: runs.reduce((n, c) => n + c.cache_mismatches, 0),
+      outsideTolerance: runs.reduce((n, c) => n + c.outside_tolerance, 0),
+    };
+  }
   function validateBundle(bundle) {
     const fail = () => { throw Error('This file is not a compatible Observatory replay bundle.'); };
     if (!bundle || ![1, 2].includes(bundle.schema_version) || !bundle.generation || !bundle.attention) fail();
@@ -219,22 +259,15 @@
             !r || !Number.isSafeInteger(r.id) || !Number.isSafeInteger(r.output_token_count) ||
             r.output_token_count < 0 || !strings(r, ['prompt', 'text', 'finish_reason']))) fail();
     }
-    if (!a.report || !strings(a.report,['device','status']) || !Number.isInteger(a.report.iterations) || a.report.iterations < 1 || !Number.isInteger(a.report.warmup_iterations) || a.report.warmup_iterations < 0) fail();
-    const cases = a.report.cases;
-    if (!Array.isArray(cases) || !cases.length || cases.length > 256) fail();
-    for (const c of cases) {
-      if (typeof c.case !== 'string' || !Number.isInteger(c.batch_size) || c.batch_size < 1 || c.batch_size > 16 ||
-          !Array.isArray(c.slots) || c.slots.length !== c.batch_size || new Set(c.slots).size !== c.batch_size || c.slots.some(n=>!Number.isInteger(n)||n<0||n>15) ||
-          !Number.isInteger(c.layer) || c.layer < 0 || c.layer > 15 || typeof c.status !== 'string' ||
-          !Array.isArray(c.context_lengths) || c.context_lengths.length !== c.batch_size ||
-          c.context_lengths.some(n => !Number.isInteger(n) || n < 1 || n > 2048) ||
-          !Number.isFinite(c.attention_us) || c.attention_us < 0 || !Number.isFinite(c.kv_append_us) || c.kv_append_us < 0 ||
-          !Number.isFinite(c.max_absolute_error) || !Number.isInteger(c.cache_mismatches) || !Number.isInteger(c.outside_tolerance)) fail();
+    validateReport(a.report, fail);
+    if (bundle.fixture !== undefined) {
+      if (bundle.schema_version < 2) fail();
+      validateFixture(bundle.fixture, strings, fail);
     }
     return bundle;
   }
   const api = { phaseAt, outputCount, batchCapacity, fixedGroups, idleWindow, replayStats, simulate, makespan,
-    reconstructSlots, measuredPhaseAt, measuredStats, policyRatios, findReplay, gemmComparison, validateBundle };
+    reconstructSlots, measuredPhaseAt, measuredStats, policyRatios, findReplay, gemmComparison, fixtureCases, fixtureSummary, validateBundle };
   root.ObservatoryCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
