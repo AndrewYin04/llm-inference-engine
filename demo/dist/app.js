@@ -402,7 +402,7 @@
   }
   function detailRow(label,value) { const row = el('div','detail-row'); row.append(el('span','',label),el('strong','',value)); return row; }
   // ---- Attention lab: GH200 fixture (both kernels) or the Nov 10 record ----
-  let attSource = 'fixture';
+  let attSource = 'fixture', chartScale = 'shared';
   // Rows in a common shape: `naive` always present, `fast` only in the fixture.
   function attentionRows() {
     if (attSource === 'fixture' && data.fixture) return C.fixtureCases(data.fixture);
@@ -482,10 +482,30 @@
   function drawChart() {
     const box = $('attention-chart'); if (box.clientWidth < 1) return;
     const rows = attentionRows().map((c, i) => ({...c, index: i})).filter(c => c.batch_size === 1).sort((a, b) => a.context_lengths[0] - b.context_lengths[0]);
-    const series = [{key: 'naive', label: attSource === 'fixture' && data.fixture ? 'original' : 'attention', color: '#76c7b4'}];
-    if (rows.length && rows[0].fast) series.push({key: 'fast', label: 'fast', color: '#c8b3d9'});
+    let series = [{key: 'naive', label: attSource === 'fixture' && data.fixture ? 'original' : 'attention', color: '#76c7b4'}];
+    const hasFast = rows.length > 0 && !!rows[0].fast;
+    if (hasFast) series.push({key: 'fast', label: 'fast', color: '#c8b3d9'});
+    // "Fast kernel" scale: plot the fast kernel alone on its own axis, so its
+    // growth with context is visible instead of flattened by the original's.
+    $('chart-scale').hidden = !hasFast;
+    const fastOnly = hasFast && chartScale === 'fast';
+    if (fastOnly) series = series.filter(se => se.key === 'fast');
+    if (hasFast && rows.length > 1) {
+      const first = rows[0], last = rows[rows.length - 1], ctx = c => fmtInt(c.context_lengths[0]);
+      $('attention-chart-eyebrow').textContent = 'SINGLE-REQUEST SCALING · ' + (fastOnly ? 'FAST KERNEL' : 'BOTH KERNELS');
+      if (fastOnly) {
+        $('attention-chart-title').textContent = 'The fast kernel also grows with history: ' + fmt(last.fast.attention_us / first.fast.attention_us, 1) + '× from ' + ctx(first) + ' to ' + ctx(last) + ' tokens.';
+        $('attention-chart-note').textContent = 'Fast kernel only, on its own scale: ' + fmt(first.fast.attention_us, 1) + ' → ' + fmt(last.fast.attention_us, 1) + ' µs. The original kernel takes ' + fmt(last.naive.attention_us, 1) + ' µs at ' + ctx(last) + ' tokens. One request per point, CUDA-event means; hover a point for its value.';
+      } else {
+        $('attention-chart-title').textContent = 'The original kernel grows with history; the fast one stays small.';
+        $('attention-chart-note').textContent = 'One request at each measured context length, CUDA-event means. Connected points guide the eye; one run, without uncertainty intervals. Switch to "Fast kernel" to see its own growth.';
+      }
+    }
     const width = box.clientWidth, height = 280, p = {l: 49, r: 60, t: 20, b: 44}, xMax = Math.max(2048, ...rows.map(c => c.context_lengths[0]));
-    const yMax = Math.ceil(Math.max(...rows.flatMap(c => series.map(s => c[s.key].attention_us))) / 500) * 500;
+    // Round the axis top to 4 even steps of 1, 1.5, 2, 2.5, 3, 4, 5, or 10 times a power of ten.
+    const peak = Math.max(...rows.flatMap(c => series.map(s => c[s.key].attention_us)));
+    const raw = peak / 4, magnitude = 10 ** Math.floor(Math.log10(raw));
+    const yMax = 4 * [1, 1.5, 2, 2.5, 3, 4, 5, 10].map(m => m * magnitude).find(step => step >= raw);
     const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height); svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', 'Measured single-request attention time against context length');
     function s(tag, attrs, text) { const n = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); if (text !== undefined) n.textContent = text; svg.append(n); return n; }
     const x = n => p.l + n / xMax * (width - p.l - p.r), y = n => height - p.b - n / yMax * (height - p.b - p.t);
@@ -565,6 +585,7 @@
   window.addEventListener('hashchange',()=>showView(location.hash.slice(1)));
   document.querySelectorAll('[data-source]').forEach(b=>b.addEventListener('click',()=>setSource(b.dataset.source)));
   document.querySelectorAll('[data-att-source]').forEach(b=>b.addEventListener('click',()=>setAttSource(b.dataset.attSource)));
+  document.querySelectorAll('[data-chart-scale]').forEach(b=>b.addEventListener('click',()=>{chartScale=b.dataset.chartScale;setPressed('[data-chart-scale]','chartScale',chartScale);drawChart();}));
   document.querySelectorAll('[data-engine]').forEach(b=>b.addEventListener('click',()=>setEngine(b.dataset.engine)));
   $('m-play').addEventListener('click',toggleMeasured);
   $('m-reset').addEventListener('click',()=>{mTime=0;pauseMeasured();renderMeasuredTime();});
