@@ -75,3 +75,70 @@ test('invalid inputs are rejected before playback',()=>{
   }
   assert.throws(()=>C.simulate([0,2],2,true,1));assert.throws(()=>C.simulate([1],0,true,1));
 });
+test('measured bundle: four replays of the same 64-request workload', () => {
+  const m = bundle.measured;
+  assert.ok(m, 'bundle was built with --gh200');
+  assert.equal(m.replays.length, 4);
+  for (const policy of ['fixed', 'continuous']) for (const engine of ['original', 'optimized']) {
+    const r = C.findReplay(m, policy, engine);
+    assert.ok(r, policy + '/' + engine);
+    assert.equal(r.requests.length, r.summary.requests);
+    assert.equal(r.requests.reduce((n, q) => n + q.output_token_count, 0), r.summary.output_tokens);
+    assert.equal(r.summary.output_tokens, m.provenance.workload.output_tokens);
+    assert.equal(r.summary.batch_size, 16);
+  }
+  for (const engine of ['original', 'optimized']) {
+    const ratios = C.policyRatios(C.findReplay(m, 'fixed', engine), C.findReplay(m, 'continuous', engine));
+    assert.ok(ratios.throughput > 1 && ratios.p95_latency < 1 && ratios.decode_steps < 1, engine);
+  }
+});
+test('reconstructed slots never overlap and respect capacity', () => {
+  for (const r of bundle.measured.replays) {
+    const {assignments, peak} = C.reconstructSlots(r.requests, r.summary.batch_size);
+    assert.ok(peak <= r.summary.batch_size);
+    assert.equal(assignments.length, r.requests.length);
+    const bySlot = new Map();
+    for (const a of assignments) { assert.ok(a.slot >= 0 && a.slot < r.summary.batch_size); (bySlot.get(a.slot) || bySlot.set(a.slot, []).get(a.slot)).push(a); }
+    for (const list of bySlot.values()) {
+      list.sort((x, y) => x.start - y.start);
+      for (let i = 1; i < list.length; i++) assert.ok(list[i].start >= list[i - 1].end, r.key + ' slot overlap');
+    }
+    // At each admission the slot chosen is the lowest one free at that instant.
+    for (const a of assignments) {
+      const busy = new Set(assignments.filter(b => b !== a && b.start <= a.start && b.end > a.start && (b.start < a.start || b.id < a.id)).map(b => b.slot));
+      let lowest = 0; while (busy.has(lowest)) lowest++;
+      assert.equal(a.slot, lowest, r.key + ' request ' + a.id);
+    }
+  }
+});
+test('slot reconstruction: lowest free slot, finish before admit at equal times, capacity enforced', () => {
+  const req = (id, admitted_ms, finished_ms) => ({id, arrival_ms: 0, admitted_ms, first_token_ms: admitted_ms, finished_ms, output_token_count: 1});
+  const rs = [req(0, 0, 10), req(1, 0, 5), req(2, 5, 20), req(3, 10, 12)];
+  assert.deepEqual(C.reconstructSlots(rs, 2).assignments.map(a => a.slot), [0, 1, 1, 0]);
+  assert.equal(C.reconstructSlots(rs, 2).peak, 2);
+  assert.throws(() => C.reconstructSlots([req(0, 0, 10), req(1, 1, 10), req(2, 2, 10)], 2));
+  const st = C.measuredStats(rs, 5);
+  assert.deepEqual([st.queued, st.inSlots, st.completed], [1, 2, 1]);
+});
+test('ladder GEMM comparison picks rows that differ only in the GEMM', () => {
+  const rows = [{config: 'continuous-naive', tokens_per_second: 1}, {config: '+cublaslt', tokens_per_second: 5}, {config: '+cuda-graphs', tokens_per_second: 7}, {config: 'custom-gemm', tokens_per_second: 3}, {config: 'preset-optimized', tokens_per_second: 7}];
+  const g = C.gemmComparison(rows);
+  assert.equal(g.cublaslt.config, '+cuda-graphs'); assert.equal(g.winner, 'cublaslt');
+  const cumulative = C.gemmComparison([{config: '+cublaslt', tokens_per_second: 5}, {config: '+custom-gemm', tokens_per_second: 9}]);
+  assert.equal(cumulative.winner, 'custom');
+  assert.equal(C.gemmComparison([{config: '+cublaslt', tokens_per_second: 1}]), null);
+  const devices = Object.fromEntries(bundle.measured.ladders.map(l => [l.key, C.gemmComparison(l.rows)?.winner]));
+  if (devices.gh200 && devices.turing) assert.notEqual(devices.gh200, devices.turing);
+});
+test('invalid measured data is rejected', () => {
+  for (const mutate of [
+    b => { b.measured.replays[0].requests[0].finished_ms = -1; },
+    b => { b.measured.replays[0].requests[0].first_token_ms = b.measured.replays[0].requests[0].admitted_ms - 1; },
+    b => { b.measured.replays[1].summary.batch_size = 2; },
+    b => { b.measured.replays[0].policy = 'other'; },
+    b => { b.measured.ladders[0].rows[0].tokens_per_second = NaN; },
+    b => { b.schema_version = 1; },
+  ]) { const b = structuredClone(bundle); mutate(b); assert.throws(() => C.validateBundle(b)); }
+  const legacy = structuredClone(bundle); delete legacy.measured; legacy.schema_version = 1;
+  assert.equal(C.validateBundle(legacy), legacy);
+});

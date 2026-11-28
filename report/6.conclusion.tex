@@ -1,14 +1,18 @@
 \section{Conclusion}
 
-Continuous batching met the proposal's targets with the original kernels on our
-test GPU, and the full optimization path raised throughput
-\ladderSpeedup$\times$ over serving one request at a time. The measurements
-also show that the two kinds of optimization interact: continuous batching
-pays most when extra rows in a step are nearly free, and a kernel that makes
-small batches cheaper (our decode GEMM on Turing) shrinks the scheduler's gain
-from \schedNaiveThroughput$\times$ to \schedOptThroughput$\times$. On a GPU without BF16 tensor cores,
-projections take about 70\% of decode time regardless of scheduling. Mixing prefill chunks into decode steps and paging the KV cache
-are the next steps.
+On the GH200, continuous batching met the proposal's targets with both the
+original and the optimized kernels (\schedOptThroughput$\times$ throughput at
+\schedOptLatency$\times$ p95 latency with the latter), and the full
+optimization path raised throughput \ladderSpeedup$\times$ over serving one
+request at a time. The two kinds of optimization interact: continuous
+batching pays most when extra rows in a step are nearly free, as they are
+with tensor-core projections, and on a GPU without BF16 tensor cores the
+kernel that made small batches fastest also shrank the scheduler's gain to
+\msischedOptThroughput$\times$. The best kernels differed between the two GPUs,
+so each optimization should be measured on the target hardware. In the
+optimized engine, projections take 55\% of decode time and attention 16\%;
+mixing prefill chunks into decode steps, paging the KV cache, and splitting
+long contexts in attention are the next steps.
 
 \section*{Team roles and contributions}
 
