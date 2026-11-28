@@ -1,0 +1,20 @@
+\begin{tabular}{lrrrrr}
+\toprule
+Phase & Rows & Context & Naive ($\mu$s) & Fast ($\mu$s) & $\times$ \\
+\midrule
+decode & 1 & 128 & 93 & 5.7 & 16.3 \\
+decode & 1 & 512 & 425 & 14.8 & 28.7 \\
+decode & 1 & 1024 & 1212 & 28.3 & 42.8 \\
+decode & 1 & 2047 & 2439 & 52.4 & 46.5 \\
+decode & 4 & 128 & 129 & 10.5 & 12.3 \\
+decode & 4 & 512 & 634 & 34.6 & 18.3 \\
+decode & 4 & 1024 & 1264 & 61.8 & 20.4 \\
+decode & 4 & 2047 & 2528 & 135.1 & 18.7 \\
+decode & 16 & 128 & 350 & 35.3 & 9.9 \\
+decode & 16 & 512 & 1396 & 125.0 & 11.2 \\
+decode & 16 & 1024 & 2804 & 238.0 & 11.8 \\
+decode & 16 & 2047 & 6076 & 586.8 & 10.4 \\
+prefill & 128 & 128 & 1114 & 174.5 & 6.4 \\
+prefill & 512 & 512 & 18165 & 1922.7 & 9.4 \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,116 @@
+\section{Design and Implementation}
+\label{sec:approach}
+
+The program is C++20 and CUDA, with cuBLAS and cuBLASLt for some projections;
+Python only converts text to token IDs and runs reference checks. The engine
+began as an adaptation of tiny-vllm~\cite{tinyvllm}: the loader, request API,
+cache layout, and scheduler are ours, and the original kernels are kept as the
+naive baseline.
+
+\subsection{Threads and the executor boundary}
+
+Two CPU threads cooperate. The \emph{input thread} plays the clients: it parses
+the request file, converts each record, waits until the request's arrival
+time, and pushes it into a bounded queue of capacity 16 (a mutex and two
+condition variables). The \emph{scheduler thread} owns the GPU engine; CUDA
+work is issued only from this thread, which the engine enforces. The queue
+adds \texttt{try\_pop} (never blocks) and \texttt{pop\_until} (blocks until a
+deadline), which the two policies need. A request's latency is measured from
+its scheduled arrival, so time spent blocked by queue backpressure still
+counts.
+
+The scheduler sees the GPU only through a four-call executor interface:
+\texttt{prefill(id, prompt)} reserves a cache slot and returns the first token,
+\texttt{prefill\_batch} does the same for several prompts in one pass,
+\texttt{decode\_step(ids, tokens)} advances every listed request by one token,
+and \texttt{release(id)} frees the slot. A fake executor implements the same
+interface for the CPU tests, which check exact admission order and decode batch
+sequences.
+
+\subsection{Scheduling policies}
+
+One loop serves both policies: admit requests, run one decode step over every
+active request, then release and report the requests that hit EOS or their
+output limit. Only admission differs. \emph{Fixed} batching admits when nothing
+is active: it blocks for one request, then waits for the group to fill or for
+an optional timeout. \emph{Continuous} batching admits between every two decode
+steps, taking any already-queued request while a slot is free, and blocks only
+when nothing is active. With \texttt{--prefill batched}, the requests admitted
+at one point are prefilled together in packs of at most 512 prompt tokens.
+
+\subsection{GPU engine}
+
+The weights (2.47 GB) and a fixed KV cache of 16 slots $\times$ 2,048 tokens
+(1 GiB) stay on the GPU. At load time the weights are laid out so that each
+layer's query/key/value and gate/up matrices are adjacent; one buffer then
+serves both separate and fused projections. Every optimization below is a
+runtime switch, and the defaults reproduce the original engine, so one process
+can compare all variants with the same weights and inputs.
+
+\paragraph{Attention and KV cache (Tu).} The original kernel uses one thread
+block per (row, query head) with one thread per head dimension and walks the
+context serially, with two block barriers per token. The new kernel uses one
+block per (row, key/value head) for its four query heads, so each cached key
+and value is read once instead of four times. It scores every token in
+parallel (one token per thread, 16-byte loads), forms the softmax with block
+reductions, and accumulates probabilities times values with coalesced reads.
+It keeps the original's BF16 rounding of scores and probabilities, which
+matches Hugging Face's eager attention. The KV store kernel moves 16 bytes per
+thread.
+
+\paragraph{Normalization, RoPE, residual, activation (Aaron).} A fused kernel
+adds the residual and computes the next RMSNorm in one pass, rounding the sum
+to BF16 first as the separate kernels do; the last layer's fused norm applies
+the final norm. RoPE rotates query and key heads in one launch. RMSNorm and the
+gated SiLU use vectorized loads. With the fused projections below, a layer
+launches 10 kernels instead of 16.
+
+\paragraph{Projections and output path (Rayaan).} Four projection modes:
+seven \texttt{cublasGemmEx} calls per layer; four calls on the concatenated
+weights; the four fused shapes through cuBLASLt, timing up to eight heuristic
+candidates per shape on first use and keeping the fastest; and a custom
+weight-streaming kernel for decode batches of at most 16 rows, in which one
+warp per output column reads that weight row once with 16-byte loads and dots
+it with every batch row; larger batches fall back to cuBLASLt. For the output, the original copies all 128,256 logits
+per row to the CPU; the GPU mode runs an argmax kernel and copies one token,
+and the fused mode computes logits and argmax in one kernel without writing
+the 4~MB of logits.
+
+\paragraph{Batch packing, streams, graphs (Andrew).} Token IDs, cache slots,
+positions, and the last-row index of each packed prompt go to the GPU in one
+pinned-memory copy per step. For a batched prefill, a gather kernel packs each
+prompt's last row before the output projection. All work runs on one stream.
+With \texttt{--cuda-graphs}, the first decode step at each batch size runs
+directly and is then captured, from the index upload to the token copy back,
+and later steps of that size replay the graph. cuBLAS gets a fixed workspace,
+and cuBLASLt tuning happens before capture, because neither may allocate or
+time during capture.
+
+\subsection{Instrumentation}
+
+The engine records a CUDA event pair around every forward pass, so each
+summary separates GPU time from executor wall time; the difference is host
+overhead. With \texttt{--op-timing} it also records events around each
+operation class (projection, attention, norm, \ldots). NVTX ranges label each
+prefill and decode step in Nsight Systems traces. Per request, the summary
+records arrival, admission, first token, and finish times, from which we
+report p50/p95/p99 latency, time to first token (TTFT), slot occupancy (mean
+decode batch divided by slots), and decode steps.
+
+\subsection{Validation}
+
+\begin{itemize}
+\item \textbf{Kernels:} every original and optimized kernel against PyTorch
+tensors built with Hugging Face's Llama modules (RMSNorm, Llama~3 RoPE at
+factors 8 and 32, eager attention up to 2,048 tokens, logits argmax).
+\item \textbf{Executor contracts:} slot isolation and reuse, 16-request
+capacity, reordered batches, and admission of a request while another
+decodes; plus all 16 combinations of attention, norm, and projection modes
+against the original engine, each with batched prefill, both GPU selection
+modes, and graph capture and replay.
+\item \textbf{Whole model:} teacher-forced comparison of logits and greedy
+tokens with Hugging Face BF16, and both against Hugging Face FP32
+(Section~\ref{sec:precision}).
+\item \textbf{Concurrency and memory:} ThreadSanitizer on the scheduler and
+queue tests; Compute Sanitizer memcheck, racecheck, and synccheck.
+\end{itemize}

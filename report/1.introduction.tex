@@ -1,0 +1,31 @@
+\section{Introduction}
+
+A text-generation service answers many users at once. Each new token requires
+reading all of the model's weights from GPU memory, so serving one request at
+a time leaves the GPU's arithmetic mostly idle, while waiting to form a large
+group makes every user wait. Our proposal asked whether continuous batching,
+which replaces each finished request immediately, can raise throughput by at
+least 25\% over fixed batching on the same mixed-length workload while keeping
+the 95th-percentile (p95) request latency within 25\% of fixed batching, with
+at least 16 simultaneous requests and outputs that match a standard library
+within a defined tolerance.
+
+We built the engine and its scheduler (Section~\ref{sec:approach}): two CPU
+threads, a four-operation executor interface between scheduling and GPU work,
+and a CUDA engine for BF16 Llama~3.2~1B with a 16-slot KV cache. Each member
+optimized one part of the GPU path, and every optimization can be switched on
+or off at run time. A single script builds the program, validates every
+variant against PyTorch and Hugging Face, benchmarks a ladder of
+configurations, and profiles the extremes with Nsight Systems and Nsight
+Compute (Section~\ref{sec:evaluation}).
+
+The contributions are:
+\begin{itemize}
+\item A scheduler with fixed and continuous batching over one loop, timed
+arrivals, and batched prefill, tested against a fake executor.
+\item Optimized attention, normalization, projection, and output kernels, each
+kept beside the original and validated against PyTorch.
+\item A measurement path from a serialized naive engine to the fastest
+configuration, with per-operation GPU time, latency distributions, and load
+sweeps, and a characterization of BF16 numerical agreement against FP32.
+\end{itemize}
