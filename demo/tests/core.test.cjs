@@ -139,6 +139,31 @@ test('invalid measured data is rejected', () => {
     b => { b.measured.ladders[0].rows[0].tokens_per_second = NaN; },
     b => { b.schema_version = 1; },
   ]) { const b = structuredClone(bundle); mutate(b); assert.throws(() => C.validateBundle(b)); }
-  const legacy = structuredClone(bundle); delete legacy.measured; legacy.schema_version = 1;
+  const legacy = structuredClone(bundle); delete legacy.measured; delete legacy.fixture; legacy.schema_version = 1;
   assert.equal(C.validateBundle(legacy), legacy);
+});
+test('attention fixture: both kernels pass every case on the GH200', () => {
+  const f = bundle.fixture;
+  assert.ok(f, 'bundle includes the attention fixture');
+  assert.equal(f.reports.naive.kernel, 'naive');
+  assert.equal(f.reports.fast.kernel, 'fast');
+  assert.deepEqual(C.fixtureSummary(f), {runs: 12, passed: 12, cacheMismatches: 0, outsideTolerance: 0});
+  const rows = C.fixtureCases(f);
+  assert.deepEqual(rows.map(r => r.case), bundle.attention.report.cases.map(c => c.case));
+  for (const r of rows) {
+    assert.equal(r.naive.case, r.fast.case);
+    assert.equal(r.speedup, r.naive.attention_us / r.fast.attention_us);
+    assert.ok(r.speedup > 1, r.case);
+  }
+  const longest = rows.find(r => r.case === 'single-2047');
+  assert.ok(longest.speedup > 40 && longest.speedup < 42);
+});
+test('invalid fixture data is rejected', () => {
+  for (const mutate of [
+    b => { b.fixture.reports.fast.kernel = 'naive'; },
+    b => { b.fixture.reports.fast.cases.pop(); },
+    b => { b.fixture.reports.naive.cases[0].attention_us = -1; },
+    b => { b.fixture.reports.fast.cases[1].case = 'other'; },
+    b => { delete b.fixture.reports.fast; },
+  ]) { const b = structuredClone(bundle); mutate(b); assert.throws(() => C.validateBundle(b)); }
 });
