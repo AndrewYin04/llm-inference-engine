@@ -49,6 +49,30 @@ if [ -e "$OUT" ]; then
 fi
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
+# Some cuda modules (Vista's included) do not put the sanitizer and profilers on
+# PATH. Look for them under the CUDA directory and the NVIDIA HPC SDK.
+find_tools() {
+    local nvcc_dir cuda roots=() tool found
+    nvcc_dir=$(dirname "$(command -v nvcc 2>/dev/null || echo /nonexistent/bin/nvcc)")
+    cuda=${CUDA_HOME:-${TACC_CUDA_DIR:-$(dirname "$nvcc_dir")}}
+    for root in "$cuda" "${TACC_CUDA_DIR:-}" "${NVHPC_ROOT:-}" "${TACC_NVIDIA_DIR:-}" /opt/nvidia; do
+        [ -n "$root" ] && [ -d "$root" ] && roots+=("$root")
+    done
+    for tool in compute-sanitizer nsys ncu; do
+        command -v "$tool" > /dev/null && continue
+        found=$(find "${roots[@]}" -maxdepth 6 -type f -name "$tool" -perm -u+x 2>/dev/null | grep -v '/target-' | head -1)
+        [ -z "$found" ] && found=$(find "${roots[@]}" -maxdepth 7 -type f -name "$tool" -perm -u+x 2>/dev/null | head -1)
+        if [ -n "$found" ]; then
+            PATH=$PATH:$(dirname "$found")
+            echo "found $tool at $found"
+        else
+            echo "did not find $tool under ${roots[*]:-no CUDA directory}"
+        fi
+    done
+    export PATH
+}
+find_tools
+
 BUILD=$ROOT/build-suite-sm$ARCH
 TSAN_BUILD=$ROOT/build-suite-tsan
 QUICK_REQUESTS=$OUT/profile-requests.json
