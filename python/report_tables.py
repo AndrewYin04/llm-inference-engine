@@ -57,12 +57,12 @@ def main():
                   [[i, r["config"], r["tokens_per_second"], r["speedup_vs_serial_naive"]] for i, r in enumerate(ladder)])
         by = {r["config"]: r for r in ladder}
         for name, (fixed, cont) in {"Naive": ("fixed-naive", "continuous-naive"),
-                                    "Opt": ("fixed-optimized", "+cuda-graphs")}.items():
+                                    "Opt": ("fixed-optimized", "preset-optimized")}.items():
             macro(f"sched{name}Throughput", f"{by[cont]['tokens_per_second'] / by[fixed]['tokens_per_second']:.2f}")
             macro(f"sched{name}Latency", f"{by[cont]['p95_latency_s'] / by[fixed]['p95_latency_s']:.2f}")
         macro("serialTokens", f"{by['serial-naive']['tokens_per_second']:.1f}")
-        macro("bestTokens", f"{by['+cuda-graphs']['tokens_per_second']:.1f}")
-        macro("ladderSpeedup", f"{by['+cuda-graphs']['speedup_vs_serial_naive']:.1f}")
+        macro("bestTokens", f"{by['preset-optimized']['tokens_per_second']:.1f}")
+        macro("ladderSpeedup", f"{by['preset-optimized']['speedup_vs_serial_naive']:.1f}")
         macro("ladderRequests", suite["metadata"]["mixed_workload"]["requests"])
         macro("ladderOutputTokens", suite["metadata"]["mixed_workload"]["output_tokens"])
         macro("ladderRepeats", suite["metadata"]["repeats"])

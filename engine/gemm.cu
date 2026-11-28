@@ -82,7 +82,7 @@ void Projector::project(Backend backend, const __nv_bfloat16* input, int lda, co
         const std::array<int, 5> key = {rows, k, n, lda, ldc};
         auto found = algorithms.find(key);
         if (found == algorithms.end())
-            found = algorithms.emplace(key, tune(operation, a, b, c, input, weight, output)).first;
+            found = algorithms.emplace(key, tune(operation, a, b, c, input, weight, output, rows)).first;
         check_blas(cublasLtMatmul(blas_lt, operation, &alpha, weight, a, input, b, &beta, output, c, output, c,
                                   &found->second, workspace, workspace_bytes, stream),
                    "BF16 cuBLASLt projection");
@@ -95,7 +95,7 @@ void Projector::project(Backend backend, const __nv_bfloat16* input, int lda, co
 
 cublasLtMatmulAlgo_t Projector::tune(cublasLtMatmulDesc_t operation, cublasLtMatrixLayout_t a,
                                      cublasLtMatrixLayout_t b, cublasLtMatrixLayout_t c, const __nv_bfloat16* input,
-                                     const __nv_bfloat16* weight, __nv_bfloat16* output)
+                                     const __nv_bfloat16* weight, __nv_bfloat16* output, int rows)
 {
     cublasLtMatmulPreference_t preference = nullptr;
     check_blas(cublasLtMatmulPreferenceCreate(&preference), "create Lt preference");
@@ -109,7 +109,7 @@ cublasLtMatmulAlgo_t Projector::tune(cublasLtMatmulDesc_t operation, cublasLtMat
     check_blas(status, "cuBLASLt heuristic");
     if (count < 1)
         throw std::runtime_error("cuBLASLt found no algorithm");
-    if (capturing || count == 1)
+    if (capturing || count == 1 || rows > max_requests)
         return results[0].algo;
     float alpha = 1.0f, beta = 0.0f;
     cudaEvent_t begin, end;
