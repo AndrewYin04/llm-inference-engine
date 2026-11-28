@@ -175,7 +175,7 @@ continuous batching \hl{420} (occupancy 0.82).
 \centering
 \pgfplotstableread[col sep=comma]{generated/ladder.csv}\laddertable
 \begin{tikzpicture}
-\begin{axis}[width=\textwidth, height=6.4cm, ybar, bar width=10pt, ymin=0,
+\begin{axis}[width=\textwidth, height=5.0cm, ybar, bar width=10pt, ymin=0,
   ylabel={tokens/s}, xtick=data, xticklabels from table={\laddertable}{config},
   xticklabel style={rotate=40, anchor=east, font=\scriptsize}, nodes near coords,
   nodes near coords style={font=\tiny, /pgf/number format/fixed, /pgf/number format/precision=0},
