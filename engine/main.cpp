@@ -9,12 +9,20 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <numeric>
+#include <set>
 #include <stdexcept>
 #include <thread>
 
 using nlohmann::json;
 using namespace inference;
-using Clock = std::chrono::steady_clock;
+
+namespace {
+
+constexpr const char* usage =
+    "inference --model DIR --input requests.json --output results.jsonl\n"
+    "          [--policy fixed|continuous] [--batch-size 16] [--batch-timeout-ms MS]\n"
+    "          [--ignore-eos] [--warmup] [--cuda-graphs] [--summary summary.json]\n";
 
 std::int64_t integer(const json& value, std::int64_t low, std::int64_t high)
 {
@@ -27,29 +35,104 @@ std::int64_t integer(const json& value, std::int64_t low, std::int64_t high)
     return number;
 }
 
+double number(const json& value, double low, double high)
+{
+    if (!value.is_number())
+        throw std::invalid_argument("expected a number");
+    const double result = value.get<double>();
+    if (!(result >= low && result <= high))
+        throw std::invalid_argument("number is outside the supported range");
+    return result;
+}
+
+double milliseconds_since(Clock::time_point begin)
+{
+    return std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+}
+
+json distribution(std::vector<double> values)
+{
+    std::sort(values.begin(), values.end());
+    auto rank = [&](double fraction) {
+        auto index = static_cast<std::size_t>(std::ceil(fraction * values.size()));
+        return values.at(std::max<std::size_t>(index, 1) - 1);
+    };
+    return {{"mean", std::accumulate(values.begin(), values.end(), 0.0) / values.size()},
+            {"p50", rank(0.50)},
+            {"p95", rank(0.95)},
+            {"p99", rank(0.99)},
+            {"max", values.back()}};
+}
+
+// Runs every prefill length class and decode batch size once so that first-use
+// CUDA and cuBLAS setup is not charged to measured requests.
+void warm_up(Engine& engine, int max_active)
+{
+    const int lengths[] = {4, 64, 256, max_prompt_tokens};
+    std::vector<RequestId> ids;
+    std::vector<int> tokens;
+    for (int i = 0; i < max_active; ++i) {
+        std::vector<int> prompt(lengths[i % 4], 791);
+        prompt[0] = 128000;
+        tokens.push_back(engine.prefill(i, prompt).token);
+        ids.push_back(i);
+    }
+    for (int size = 1; size <= max_active; ++size) {
+        std::vector<RequestId> batch(ids.begin(), ids.begin() + size);
+        std::vector<int> last(tokens.begin(), tokens.begin() + size);
+        auto outputs = engine.decode_step(batch, last);
+        for (int i = 0; i < size; ++i)
+            tokens[i] = outputs[i].token;
+    }
+    for (auto id : ids)
+        engine.release(id);
+}
+
+}
+
 int main(int argc, char** argv)
 {
     try {
+        const std::set<std::string> valued = {"--model",  "--input",      "--output",           "--batch-size",
+                                              "--summary", "--policy",    "--batch-timeout-ms"};
+        const std::set<std::string> flags = {"--ignore-eos", "--warmup", "--cuda-graphs"};
         std::map<std::string, std::string> args;
         for (int i = 1; i < argc; ++i) {
             const std::string key = argv[i];
             if (key == "--help") {
-                std::cout << "inference --model DIR --input requests.json --output results.jsonl "
-                             "[--batch-size 16] [--summary summary.json]\n";
+                std::cout << usage;
                 return 0;
             }
-            if ((key != "--model" && key != "--input" && key != "--output" && key != "--batch-size" &&
-                 key != "--summary") ||
-                i + 1 == argc || args.contains(key))
-                throw std::invalid_argument("unknown, duplicate, or incomplete option: " + key);
-            args[key] = argv[++i];
+            if (args.contains(key))
+                throw std::invalid_argument("duplicate option: " + key);
+            if (flags.contains(key))
+                args[key] = "";
+            else if (valued.contains(key) && i + 1 < argc)
+                args[key] = argv[++i];
+            else
+                throw std::invalid_argument("unknown or incomplete option: " + key);
         }
         for (const auto* key : {"--model", "--input", "--output"})
             if (!args.contains(key))
                 throw std::invalid_argument(std::string("missing option ") + key);
-        const int batch_size = args.contains("--batch-size")
-                                   ? static_cast<int>(integer(json::parse(args.at("--batch-size")), 1, max_requests))
-                                   : max_requests;
+
+        SchedulerOptions options;
+        const std::string policy = args.contains("--policy") ? args.at("--policy") : "fixed";
+        if (policy == "fixed")
+            options.policy = Policy::fixed;
+        else if (policy == "continuous")
+            options.policy = Policy::continuous;
+        else
+            throw std::invalid_argument("--policy must be fixed or continuous");
+        options.max_active = args.contains("--batch-size")
+                                 ? static_cast<int>(integer(json::parse(args.at("--batch-size")), 1, max_requests))
+                                 : max_requests;
+        if (args.contains("--batch-timeout-ms")) {
+            if (options.policy != Policy::fixed)
+                throw std::invalid_argument("--batch-timeout-ms applies only to --policy fixed");
+            options.batch_timeout_ms = number(json::parse(args.at("--batch-timeout-ms")), 0, 3.6e6);
+        }
+        options.ignore_eos = args.contains("--ignore-eos");
 
         const auto output_path = std::filesystem::absolute(args.at("--output")).lexically_normal();
         const auto summary_path =
@@ -63,18 +146,26 @@ int main(int argc, char** argv)
             throw std::invalid_argument("output already exists; choose new output and summary paths");
 
         const auto load_start = Clock::now();
-        Engine engine(args.at("--model"));
-        const double load_ms = std::chrono::duration<double, std::milli>(Clock::now() - load_start).count();
+        Engine engine(args.at("--model"),
+                      EngineOptions{.return_logits = false, .cuda_graphs = args.contains("--cuda-graphs")});
+        const double load_ms = milliseconds_since(load_start);
+        double warmup_ms = 0;
+        if (args.contains("--warmup")) {
+            const auto warmup_start = Clock::now();
+            warm_up(engine, options.max_active);
+            warmup_ms = milliseconds_since(warmup_start);
+        }
         std::ofstream output(output_path);
         std::ofstream summary_file(summary_path);
         if (!output || !summary_file)
             throw std::runtime_error("cannot open output or summary file");
 
-        std::size_t total_tokens = 0;
-        std::vector<double> latencies;
+        std::vector<double> totals, ttfts, queues;
         BoundedQueue<Request> requests(max_requests);
         std::exception_ptr input_error;
         const auto run_start = Clock::now();
+        options.start = run_start;
+        // Client thread: converts records and submits each one at its arrival time.
         std::jthread reader([&] {
             try {
                 std::ifstream input(input_path);
@@ -84,6 +175,7 @@ int main(int argc, char** argv)
                 if (!rows.is_array() || rows.empty())
                     throw std::invalid_argument("requests must be a nonempty JSON array");
 
+                double previous_arrival = 0;
                 for (const auto& row : rows) {
                     Request request;
                     request.id = integer(row.at("id"), 0, std::numeric_limits<RequestId>::max());
@@ -92,6 +184,13 @@ int main(int argc, char** argv)
                         throw std::invalid_argument("prompt_tokens must be an array");
                     for (const auto& token : row.at("prompt_tokens"))
                         request.prompt_tokens.push_back(static_cast<int>(integer(token, 0, vocabulary_size - 1)));
+                    request.arrival_ms = row.contains("arrival_ms") ? number(row.at("arrival_ms"), 0, 8.64e7) : 0;
+                    if (request.arrival_ms < previous_arrival)
+                        throw std::invalid_argument("requests must be sorted by arrival_ms");
+                    previous_arrival = request.arrival_ms;
+                    std::this_thread::sleep_until(
+                        run_start + std::chrono::duration_cast<Clock::duration>(
+                                        std::chrono::duration<double, std::milli>(request.arrival_ms)));
                     if (!requests.push(std::move(request)))
                         break;
                 }
@@ -101,11 +200,15 @@ int main(int argc, char** argv)
             requests.close();
         });
 
+        SchedulerStats stats;
         try {
-            run_fixed_batches(engine, requests, batch_size, [&](const Result& result) {
+            stats = run_scheduler(engine, requests, options, [&](const Result& result) {
                 const json record = {{"id", result.id},
                                      {"output_tokens", result.output_tokens},
                                      {"finish_reason", result.finish_reason},
+                                     {"arrival_ms", result.arrival_at_ms},
+                                     {"admitted_at_ms", result.admitted_at_ms},
+                                     {"finished_at_ms", result.finished_at_ms},
                                      {"queue_ms", result.queue_ms},
                                      {"prefill_ms", result.prefill_ms},
                                      {"decode_ms", result.decode_ms},
@@ -115,8 +218,9 @@ int main(int argc, char** argv)
                 output.flush();
                 if (!output)
                     throw std::runtime_error("cannot write result");
-                total_tokens += result.output_tokens.size();
-                latencies.push_back(result.total_ms);
+                totals.push_back(result.total_ms);
+                ttfts.push_back(result.ttft_ms);
+                queues.push_back(result.queue_ms);
             });
         } catch (...) {
             requests.close();
@@ -127,21 +231,37 @@ int main(int argc, char** argv)
         if (input_error)
             std::rethrow_exception(input_error);
 
-        const double elapsed_ms = std::chrono::duration<double, std::milli>(Clock::now() - run_start).count();
-        std::sort(latencies.begin(), latencies.end());
-        const auto p95_index = static_cast<std::size_t>(std::ceil(0.95 * latencies.size())) - 1;
-        const json summary = {{"status", "completed"},
-                              {"model_dir", args.at("--model")},
-                              {"device", engine.device_name()},
-                              {"batch_size", batch_size},
-                              {"scheduler", "fixed_batch"},
-                              {"prefill", "serial"},
-                              {"requests", latencies.size()},
-                              {"output_tokens", total_tokens},
-                              {"load_ms", load_ms},
-                              {"elapsed_ms", elapsed_ms},
-                              {"tokens_per_second", elapsed_ms > 0 ? total_tokens * 1000.0 / elapsed_ms : 0},
-                              {"p95_total_ms", latencies.at(p95_index)}};
+        const double elapsed_ms = stats.elapsed_ms;
+        const double busy_ms = stats.prefill_ms + stats.decode_ms;
+        const json summary = {
+            {"status", "completed"},
+            {"model_dir", args.at("--model")},
+            {"device", engine.device_name()},
+            {"scheduler", policy_name(options.policy)},
+            {"batch_size", options.max_active},
+            {"batch_timeout_ms", options.batch_timeout_ms ? json(*options.batch_timeout_ms) : json(nullptr)},
+            {"ignore_eos", options.ignore_eos},
+            {"cuda_graphs", args.contains("--cuda-graphs")},
+            {"prefill", "serial"},
+            {"requests", stats.requests},
+            {"output_tokens", stats.output_tokens},
+            {"load_ms", load_ms},
+            {"warmup_ms", warmup_ms},
+            {"elapsed_ms", elapsed_ms},
+            {"tokens_per_second", elapsed_ms > 0 ? stats.output_tokens * 1000.0 / elapsed_ms : 0},
+            {"p95_total_ms", distribution(totals).at("p95")},
+            {"total_ms", distribution(totals)},
+            {"ttft_ms", distribution(ttfts)},
+            {"queue_ms", distribution(queues)},
+            {"prefill_calls", stats.prefill_calls},
+            {"prefill_ms", stats.prefill_ms},
+            {"decode_steps", stats.decode_steps},
+            {"decode_ms", stats.decode_ms},
+            {"mean_decode_batch", stats.decode_steps ? double(stats.decode_rows) / stats.decode_steps : 0},
+            {"slot_occupancy",
+             stats.decode_steps ? double(stats.decode_rows) / (double(stats.decode_steps) * options.max_active) : 0},
+            {"executor_busy_fraction", elapsed_ms > 0 ? busy_ms / elapsed_ms : 0},
+            {"executor_idle_ms", elapsed_ms - busy_ms}};
         summary_file << summary.dump(2) << '\n';
         if (!summary_file)
             throw std::runtime_error("cannot write summary");
