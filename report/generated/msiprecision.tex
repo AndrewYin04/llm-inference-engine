@@ -1,0 +1,10 @@
+\begin{tabular}{lrrr}
+\toprule
+Against FP32 & HF BF16 & Engine (original) & Engine (optimized) \\
+\midrule
+Mean abs. logit error & 0.0394 & 0.0355 & 0.0365 \\
+Median max error & 0.218 & 0.203 & 0.205 \\
+Steps within fixed tol. & 61/72 & 64/72 & 63/72 \\
+Tokens equal to FP32 & 72/72 & 72/72 & 72/72 \\
+\bottomrule
+\end{tabular}

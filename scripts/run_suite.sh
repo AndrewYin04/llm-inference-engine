@@ -136,7 +136,13 @@ stage_tsan() {
         for i in 1 2 3 4 5; do "$TSAN_BUILD/runtime_test" || return 1; done
 }
 
-stage_contracts() { "$BUILD/engine_contract" --model "$MODEL" --contracts; }
+# Tu's model-free attention fixture (both kernels against a scalar CPU
+# reference, every cache element checked), then the engine contracts.
+stage_contracts() {
+    "$BUILD/attention_demo" --kernel naive --output "$OUT/attention-fixture-naive.json" >/dev/null &&
+        "$BUILD/attention_demo" --kernel fast --output "$OUT/attention-fixture-fast.json" >/dev/null &&
+        "$BUILD/engine_contract" --model "$MODEL" --contracts
+}
 
 stage_modes() { "$BUILD/engine_contract" --model "$MODEL" --modes; }
 
