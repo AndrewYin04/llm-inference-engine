@@ -6,7 +6,9 @@
 #
 # Optional overrides at submit time, e.g.:
 #   sbatch --export=ALL,MODEL_DIR=/path/to/model,VENV=/path/to/venv scripts/vista_job.sbatch
-#   sbatch -t 01:00:00 --export=ALL,STAGES=env,build,contracts,kernel-bench,suite scripts/vista_job.sbatch
+#   sbatch -t 00:30:00 --export=ALL,STAGES=env:build:contracts:modes scripts/vista_job.sbatch
+#
+# Separate STAGES with colons: --export itself splits its value at commas.
 #
 # Watch it with `squeue -u $USER`; output goes to results/vista-<jobid>.out and
 # results/vista-<jobid>/.
@@ -30,7 +32,7 @@ else
     echo "no virtual environment at $VENV; reference stages will report SKIP"
 fi
 STAGE_ARGS=()
-[ -n "${STAGES:-}" ] && STAGE_ARGS=(--stages "$STAGES")
+[ -n "${STAGES:-}" ] && STAGE_ARGS=(--stages "${STAGES//:/,}")
 
 echo "job $SLURM_JOB_ID on $(hostname), started $(date)"
 command -v nsys ncu compute-sanitizer
