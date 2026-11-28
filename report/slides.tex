@@ -1,0 +1,210 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{default}
+\usecolortheme{dove}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{pgfplotstable}
+\usetikzlibrary{positioning,arrows.meta,shapes.multipart}
+\definecolor{fixedc}{HTML}{C0504D}
+\definecolor{contc}{HTML}{2F5D9C}
+\input{generated/macros}
+
+\title{Continuous Batching for GPU Transformer Inference}
+\subtitle{ECE 379K final project, team The Transformers}
+\author{Aaron Cheng \and Andrew Yin \and Rayaan Hasan \and Tu Duong}
+\date{December 2026}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{The problem}
+\begin{itemize}
+\item A text-generation server answers many users at once with one model on one GPU.
+\item Each new token reads \textbf{all 2.47\,GB} of Llama 3.2 1B's weights from GPU memory.
+\item One request per step: the GPU waits on memory, its arithmetic mostly idle.
+\item Batch $B$ requests per step: weights read once for $B$ tokens.
+\item But requests finish at different times. Who fills a finished request's slot, and when?
+\end{itemize}
+\vspace{1em}
+\textbf{Proposal targets:} continuous over fixed batching, same mixed-length workload:
+$\geq$1.25$\times$ tokens/s, $\leq$1.25$\times$ p95 latency, $\geq$16 simultaneous requests,
+outputs match a standard library within a defined tolerance.
+\end{frame}
+
+\begin{frame}{Fixed versus continuous batching}
+\centering
+\begin{tikzpicture}[x=0.55cm, y=0.42cm]
+\node[anchor=east] at (-0.3, 4.5) {\small fixed};
+\foreach \y/\len in {6/3, 5/9, 4/4, 3/6} {\fill[fixedc!70] (0,\y-1.5) rectangle (\len,\y-0.7);}
+\foreach \y/\len in {6/5, 5/2, 4/7, 3/3} {\fill[fixedc!35] (9,\y-1.5) rectangle (9+\len,\y-0.7);}
+\draw[dashed] (9,1.2) -- (9,5.6);
+\node[anchor=west, font=\scriptsize] at (9.1,5.8) {next group waits for the longest};
+\node[anchor=east] at (-0.3, -2.5) {\small continuous};
+\foreach \y/\a/\len in {0/0/3, -1/0/9, -2/0/4, -3/0/6, 0/3/5, -2/4/2, -3/6/7, -2/6/3} {
+  \fill[contc!60] (\a,\y-0.4) rectangle (\a+\len-0.08,\y+0.4);}
+\draw[->] (0,-4.2) -- (17,-4.2) node[right] {\small time};
+\end{tikzpicture}
+
+\vspace{0.6em}
+\small Continuous batching refills a slot between two decode steps; the price is that each
+admission's prefill pauses the running requests.
+\end{frame}
+
+\begin{frame}{Architecture}
+\centering
+\begin{tikzpicture}[node distance=0.55cm and 0.7cm, box/.style={draw, rounded corners, align=center,
+  minimum height=1cm, font=\small}, >=Stealth]
+\node[box] (input) {Input thread\\[-2pt]\scriptsize parse, wait for arrival};
+\node[box, right=of input] (queue) {Bounded queue\\[-2pt]\scriptsize mutex + 2 condvars};
+\node[box, right=2.3cm of queue] (sched) {Scheduler thread\\[-2pt]\scriptsize fixed / continuous};
+\node[box, below=1.1cm of sched, minimum width=5.4cm] (engine) {CUDA engine: 16 layers, 16-slot KV cache (1\,GiB)};
+\node[box, left=of engine] (python) {Python\\[-2pt]\scriptsize tokenizer, references};
+\draw[->] (input) -- (queue);
+\draw[->] (queue) -- node[above, font=\scriptsize] {pop / try\_pop} (sched);
+\draw[->] (sched) -- node[right, font=\scriptsize, align=left] {prefill, prefill\_batch,\\decode\_step, release} (engine);
+\draw[->, dashed] (python) -- (engine);
+\end{tikzpicture}
+
+\vspace{0.8em}
+\small Every GPU optimization is a run-time switch; the defaults are the original engine.
+One process can measure any combination with the same weights and inputs.
+\end{frame}
+
+\begin{frame}{What each member optimized}
+\small
+\begin{tabular}{p{2.3cm}p{6cm}p{5.2cm}}
+\toprule
+Member & Change & Effect on the \device{} \\
+\midrule
+Tu & GQA attention: 1 block per KV head serves 4 query heads; parallel over tokens; 16-byte KV writes & 10--54$\times$ faster decode attention, 6--9$\times$ prefill \\
+Aaron & Residual fused into RMSNorm; one RoPE launch; vectorized norm and SiLU & 16 $\to$ 10 launches per layer; norms 2--2.5$\times$ \\
+Rayaan & Fused QKV/gate-up; tuned cuBLASLt; weight-streaming decode GEMM; fused logits + argmax & decode GEMM 5.6$\times$ faster than cuBLAS on Turing \\
+Andrew & Continuous batching; batched prefill + pack kernel; streams, CUDA graphs; instrumentation & see the ladder \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Correctness}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\small
+\begin{itemize}
+\item Every original and optimized kernel vs PyTorch: bit-identical up to 300-token attention,
+  $\leq 2.4\times10^{-4}$ at 2,048.
+\item 16 kernel/projection combinations reproduce the original engine, with batched prefill,
+  GPU selection, CUDA graph replay.
+\item ThreadSanitizer: no races. memcheck, racecheck, synccheck: 0 errors.
+\item All 72 greedy tokens match Hugging Face.
+\end{itemize}
+\column{0.5\textwidth}
+\scriptsize
+Fixed tolerance ($\pm$0.25 + 2\%) misses a few logits on some steps,
+for Hugging Face's own BF16 too. Against FP32:
+
+\vspace{0.4em}
+\resizebox{\linewidth}{!}{\input{generated/precision}}
+
+\vspace{0.4em}
+Engine is at least as close to FP32 as Hugging Face BF16.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Optimization ladder: serialized naive to fully optimized}
+\centering
+\pgfplotstableread[col sep=comma]{generated/ladder.csv}\laddertable
+\begin{tikzpicture}
+\begin{axis}[width=\textwidth, height=6.2cm, ybar, bar width=9pt, ymin=0,
+  ylabel={tokens/s}, xtick=data, xticklabels from table={\laddertable}{config},
+  xticklabel style={rotate=40, anchor=east, font=\scriptsize}, nodes near coords,
+  nodes near coords style={font=\tiny, /pgf/number format/fixed, /pgf/number format/precision=0},
+  enlarge x limits=0.04]
+\addplot[fill=contc!70] table[x=index, y=tokens_per_second] {\laddertable};
+\end{axis}
+\end{tikzpicture}
+
+\small \ladderRequests{} requests at once, \ladderOutputTokens{} output tokens, \device{}.
+Serial naive \serialTokens{} $\to$ \bestTokens{} tokens/s (\ladderSpeedup$\times$).
+\end{frame}
+
+\begin{frame}{Scheduler effect}
+\begin{columns}[T]
+\column{0.42\textwidth}
+\small
+\textbf{Original kernels:} continuous/fixed\\
+throughput \schedNaiveThroughput$\times$, p95 latency \schedNaiveLatency$\times$: \textbf{targets met}.
+
+\vspace{0.6em}
+\textbf{Optimized kernels:}\\
+throughput \schedOptThroughput$\times$, p95 \schedOptLatency$\times$.
+
+\vspace{0.6em}
+Why smaller: continuous batching still halves the decode steps (872 $\to$ 420), but the
+custom GEMM's step grows with rows (13.7\,ms at 1 row, 30.3\,ms at 16). With cuBLAS, as with
+tensor cores on the GH200, extra rows are nearly free.
+\column{0.56\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=5.4cm, xlabel={offered load}, ylabel={p95 TTFT (s)},
+  legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west}, ymin=0, grid=major,
+  grid style={gray!25}]
+\addplot+[fixedc, mark=square*] table[x=load, y=ttft95, col sep=comma] {generated/load-fixed.csv};
+\addplot+[contc, mark=*] table[x=load, y=ttft95, col sep=comma] {generated/load-continuous.csv};
+\legend{fixed, continuous}
+\end{axis}
+\end{tikzpicture}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Where the GPU time goes (decode, per step)}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\scriptsize
+\input{generated/ops}
+\column{0.48\textwidth}
+\small
+\begin{itemize}
+\item Projections dominate both engines; the 128,256-word output projection is second.
+\item Attention: from 12.5\,ms (13\%) to 0.9\,ms (3\%) per step.
+\item Amdahl: everything but projections and output is under 2\% of optimized decode time.
+\item GPU token selection cut host overhead from 2.2\,s to 5\,ms per run; CUDA graphs changed
+  nothing (1.3\,$\mu$s per launch vs a 30\,ms step).
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Measuring it all: one script}
+\small
+\texttt{scripts/run\_suite.sh --model DIR --arch 90}
+\begin{itemize}
+\item \textbf{Validate:} CPU + ThreadSanitizer tests, executor contracts, 16 mode combinations,
+  kernels vs PyTorch, model vs Hugging Face, FP32 precision study, memcheck/racecheck/synccheck.
+\item \textbf{Benchmark:} kernel microbenchmarks; ladder; per-operation GPU time; slot-count,
+  context-length, and offered-load sweeps.
+\item \textbf{Profile:} Nsight Systems traces with NVTX step ranges; Nsight Compute on every kernel.
+\end{itemize}
+Tested end to end on a GTX 1650 Ti; the same command runs on Vista's GH200.
+\end{frame}
+
+\begin{frame}{Lessons and next steps}
+\begin{itemize}
+\item Scheduling gains depend on how step cost grows with batch size; measure both together.
+\item A fixed tolerance between two BF16 implementations fails by chance; compare both to FP32.
+\item Keep the naive version of every kernel: it is the baseline and the test oracle.
+\item Next: mix prefill chunks into decode steps; page the KV cache; split long contexts in attention.
+\end{itemize}
+\end{frame}
+
+\begin{frame}
+\centering
+\Large Questions?
+
+\vspace{1em}
+\small Code, results, and the runbook: \texttt{github.com/AndrewYin04/llm-inference-engine}
+\end{frame}
+
+\end{document}

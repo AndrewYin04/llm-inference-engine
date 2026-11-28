@@ -1,0 +1,43 @@
+empty kernel: 1.32 us per direct launch, 0.64 us per graph node
+attention decode  rows   1 context  128: naive       92.7 us, fast      5.7 us (16.3x)
+attention decode  rows   1 context  512: naive      425.3 us, fast     14.8 us (28.7x)
+attention decode  rows   1 context 1024: naive     1212.0 us, fast     28.3 us (42.8x)
+attention decode  rows   1 context 2047: naive     2438.7 us, fast     52.4 us (46.5x)
+attention decode  rows   4 context  128: naive      129.4 us, fast     10.5 us (12.3x)
+attention decode  rows   4 context  512: naive      633.6 us, fast     34.6 us (18.3x)
+attention decode  rows   4 context 1024: naive     1263.9 us, fast     61.8 us (20.4x)
+attention decode  rows   4 context 2047: naive     2527.5 us, fast    135.1 us (18.7x)
+attention decode  rows  16 context  128: naive      350.3 us, fast     35.3 us (9.9x)
+attention decode  rows  16 context  512: naive     1395.9 us, fast    125.0 us (11.2x)
+attention decode  rows  16 context 1024: naive     2804.4 us, fast    238.0 us (11.8x)
+attention decode  rows  16 context 2047: naive     6075.7 us, fast    586.8 us (10.4x)
+attention prefill rows 128 context  128: naive     1113.8 us, fast    174.5 us (6.4x)
+attention prefill rows 512 context  512: naive    18165.3 us, fast   1922.7 us (9.4x)
+kv_store rows  16: naive 3.36 us, fast 2.30 us
+kv_store rows 512: naive 20.24 us, fast 13.82 us
+rms_norm       rows   1: naive     4.91 us, fast     2.13 us (2.3x)
+residual+norm  rows   1: naive     6.39 us, fast     2.63 us (2.4x)
+rope_q+k       rows   1: naive     4.10 us, fast     2.12 us (1.9x)
+silu*up        rows   1: naive     2.14 us, fast     2.42 us (0.9x)
+rms_norm       rows  16: naive     5.08 us, fast     2.35 us (2.2x)
+residual+norm  rows  16: naive     7.16 us, fast     2.96 us (2.4x)
+rope_q+k       rows  16: naive     6.25 us, fast     4.69 us (1.3x)
+silu*up        rows  16: naive     9.21 us, fast     7.42 us (1.2x)
+rms_norm       rows 512: naive    51.91 us, fast    27.11 us (1.9x)
+residual+norm  rows 512: naive    93.39 us, fast    50.95 us (1.8x)
+rope_q+k       rows 512: naive   101.54 us, fast    99.45 us (1.0x)
+silu*up        rows 512: naive   312.73 us, fast   188.25 us (1.7x)
+layer projections rows   1: separate    698.9 us, fused    680.7 us, cuBLASLt    679.9 us, custom    659.8 us
+layer projections rows   2: separate   4139.0 us, fused   3915.1 us, cuBLASLt   3889.8 us, custom    661.8 us
+layer projections rows   4: separate   4134.3 us, fused   3867.3 us, cuBLASLt   3864.2 us, custom    671.5 us
+layer projections rows   8: separate   4141.1 us, fused   3904.8 us, cuBLASLt   3901.1 us, custom    730.4 us
+layer projections rows  16: separate   4253.4 us, fused   3983.7 us, cuBLASLt   3950.2 us, custom   1460.1 us
+layer projections rows  32: separate   4291.3 us, fused   4017.5 us, cuBLASLt   4044.9 us, custom   4044.9 us
+layer projections rows  64: separate   4287.2 us, fused   4157.5 us, cuBLASLt   4267.6 us, custom   4266.0 us
+layer projections rows 128: separate   8205.1 us, fused   8349.8 us, cuBLASLt   8426.1 us, custom   8421.2 us
+layer projections rows 512: separate  33550.5 us, fused  33131.6 us, cuBLASLt  33130.7 us, custom  33111.7 us
+output rows  1: cpu select   3010.6 us, gpu argmax   2858.9 us, fused   2838.4 us
+output rows  4: cpu select  16996.3 us, gpu argmax  16212.4 us, fused   2840.4 us
+output rows  8: cpu select  17901.5 us, gpu argmax  16363.3 us, fused   3427.2 us
+output rows 16: cpu select  19318.0 us, gpu argmax  16659.2 us, fused   8247.3 us
+wrote /home/agent/school/llm-inference-engine/results/msi/run-suite-quick/kernel-bench.json

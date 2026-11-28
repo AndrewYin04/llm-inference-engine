@@ -74,3 +74,4 @@ models/
 results/
 *.nsys-rep
 *.ncu-rep
+.venv-*/

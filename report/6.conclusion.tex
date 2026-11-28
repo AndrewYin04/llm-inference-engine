@@ -1,0 +1,38 @@
+\section{Conclusion}
+
+Continuous batching met the proposal's targets with the original kernels on our
+test GPU, and the full optimization path raised throughput
+\ladderSpeedup$\times$ over serving one request at a time. The measurements
+also show that the two kinds of optimization interact: continuous batching
+pays most when extra rows in a step are nearly free, and a kernel that makes
+small batches cheaper (our decode GEMM on Turing) shrinks the scheduler's gain
+from \schedNaiveThroughput$\times$ to \schedOptThroughput$\times$. On a GPU without BF16 tensor cores,
+projections take about 70\% of decode time regardless of scheduling. Mixing prefill chunks into decode steps and paging the KV cache
+are the next steps.
+
+\section*{Team roles and contributions}
+
+% Each member must confirm or correct their entry before submission.
+The proposal assigned one part of the GPU path to each member; all four
+members shared the four course roles as described here.
+
+\begin{description}
+\item[Tu Duong] Attention and KV cache: the grouped-query attention and KV
+store kernels, their PyTorch checks, and context-length measurements
+(concurrency specialist and performance engineer for attention).
+\item[Aaron Cheng] Normalization, RoPE, residual, and activation kernels and
+their fusion; launch-count and occupancy analysis; shared build and test
+infrastructure (software engineer and QA lead).
+\item[Syed Rayaan Hasan] Projections and output path: fused and cuBLASLt
+projections, the decode GEMM, the fused output kernel, Hugging Face numerical
+validation and the precision study, and the Vista validation runs (performance
+engineer for projections).
+\item[Andrew Yin] Scheduler and continuous batching, the input thread and
+queue, batched prefill and its packing kernel, streams and CUDA graphs,
+instrumentation, and the benchmark suite (technical lead and project manager).
+\end{description}
+
+\paragraph{AI assistance.} Code, tests, and drafts of this report were written
+with AI assistance (OpenAI Codex and Anthropic Claude Code); \texttt{AI\_LOG.md}
+in the repository records what each tool did. Each member is responsible for
+understanding the code in their area.

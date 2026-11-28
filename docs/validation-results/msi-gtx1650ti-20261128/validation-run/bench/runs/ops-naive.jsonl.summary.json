@@ -1,0 +1,90 @@
+{
+  "batch_size": 16,
+  "batch_timeout_ms": null,
+  "decode_ms": 4686.473823000001,
+  "decode_steps": 52,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 7788.679627,
+  "engine": {
+    "attention": "naive",
+    "cuda_graphs": false,
+    "fused_norm": false,
+    "gemm": "separate",
+    "op_timing": true,
+    "output": "cpu"
+  },
+  "executor_busy_fraction": 0.998221327020311,
+  "executor_idle_ms": 13.85351399999945,
+  "gpu_busy_ms": 7573.6743087768555,
+  "gpu_decode": {
+    "calls": 52,
+    "gpu_ms": 4495.0144119262695,
+    "op_ms": {
+      "activation": 5.51084799785167,
+      "attention": 305.8347840309143,
+      "embedding": 0.5979519970715046,
+      "kv_store": 2.674720010254532,
+      "norm": 11.646784021053463,
+      "output": 807.034405708313,
+      "projection": 3339.2689930200577,
+      "residual": 5.583040016703308,
+      "rope": 5.84659202164039,
+      "upload": 0.3809599969536066
+    },
+    "rows": 495
+  },
+  "gpu_prefill": {
+    "calls": 24,
+    "gpu_ms": 3078.659896850586,
+    "op_ms": {
+      "activation": 15.11443203035742,
+      "attention": 263.01504059135914,
+      "embedding": 0.29961599968373775,
+      "kv_store": 1.9068160019814968,
+      "norm": 8.872192007489502,
+      "output": 67.63728046417236,
+      "projection": 2702.4416629076004,
+      "residual": 6.316480020293966,
+      "rope": 7.852960001677275,
+      "upload": 0.1537280003540218
+    },
+    "rows": 1782
+  },
+  "host_overhead_ms": 201.15180422314552,
+  "ignore_eos": true,
+  "load_ms": 1113.286631,
+  "mean_decode_batch": 9.51923076923077,
+  "model_dir": "/home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 519,
+  "p95_total_ms": 7749.342816,
+  "prefill": "serial",
+  "prefill_calls": 24,
+  "prefill_ms": 3088.3522899999994,
+  "queue_ms": {
+    "max": 4481.727494,
+    "mean": 1929.7064749583333,
+    "p50": 1303.549991,
+    "p95": 4409.223337,
+    "p99": 4481.727494
+  },
+  "requests": 24,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 0.5949519230769231,
+  "status": "completed",
+  "tokens_per_second": 66.63517115286785,
+  "total_ms": {
+    "max": 7788.664348,
+    "mean": 5284.498985958333,
+    "p50": 5421.49157,
+    "p95": 7749.342816,
+    "p99": 7788.664348
+  },
+  "ttft_ms": {
+    "max": 4554.117265,
+    "mean": 2058.387820375,
+    "p50": 1379.375115,
+    "p95": 4481.725874,
+    "p99": 4554.117265
+  },
+  "warmup_ms": 6820.937838
+}

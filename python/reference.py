@@ -157,6 +157,46 @@ def generate_reference(model, records, max_steps):
     return expected, teacher_requests
 
 
+SKIPPED = 77
+
+
+def reference_child(model_dir, requests_path, steps, output):
+    """Runs the Hugging Face model in its own process and saves the results.
+
+    The engine starts only after this process exits, so PyTorch's CUDA context
+    and cached allocations cannot reduce the engine's GPU memory. That matters
+    on GPUs where the weights and KV cache use most of the memory.
+    """
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    try:
+        import torch
+        from transformers import AutoModelForCausalLM
+    except ImportError as error:
+        output.write_text(json.dumps({"skipped": f"Reference dependencies unavailable: {error}"}))
+        return SKIPPED
+    if not torch.cuda.is_available():
+        output.write_text(json.dumps({"skipped": "A CUDA GPU is required for the BF16 reference run"}))
+        return SKIPPED
+    torch.manual_seed(0)
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
+    model = AutoModelForCausalLM.from_pretrained(
+        model_dir,
+        local_files_only=True,
+        use_safetensors=True,
+        dtype=torch.bfloat16,
+        attn_implementation="eager",
+    ).to("cuda").eval()
+    expected, teacher_requests = generate_reference(model, read_requests(requests_path), steps)
+    output.write_text(json.dumps({
+        "device": torch.cuda.get_device_name(0),
+        "expected": [[key[0], key[1], value] for key, value in expected.items()],
+        "teacher_requests": teacher_requests,
+    }))
+    return 0
+
+
 def compare_results(path, expected):
     comparisons = []
     seen = set()
@@ -198,7 +238,14 @@ def main():
         default=3,
         help="Maximum output steps checked per request (default: 3)",
     )
+    parser.add_argument("--engine-arg", action="append", default=[],
+                        help="extra engine_contract option, e.g. --engine-arg=--fused-norm (repeatable)")
+    parser.add_argument("--keep-reference", action="store_true",
+                        help="keep the Hugging Face logits next to the report as <report>.hf.json")
+    parser.add_argument("--reference-child", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.reference_child:
+        return reference_child(args.model, args.requests, args.steps, args.reference_child)
     if args.steps < 1:
         parser.error("--steps must be positive")
 
@@ -213,50 +260,47 @@ def main():
         "time_utc": datetime.now(timezone.utc).isoformat(),
     }
     try:
-        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-        try:
-            import torch
-            from transformers import AutoModelForCausalLM
-        except ImportError as error:
-            report.update(status="skipped", reason=f"Reference dependencies unavailable: {error}")
-            write_report(args.report, report)
-            return 77
-        if not torch.cuda.is_available():
-            report.update(status="skipped", reason="A CUDA GPU is required for the BF16 reference run")
-            write_report(args.report, report)
-            return 77
-
         records = read_requests(args.requests)
-        torch.manual_seed(0)
-        torch.use_deterministic_algorithms(True)
-        torch.backends.cuda.matmul.allow_tf32 = False
-        torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False
         report.update(source_record())
         report.update(
-            device=torch.cuda.get_device_name(0),
             model_dir=str(args.model),
             model_sha256=digest(args.model / "model.safetensors"),
             requests_sha256=digest(args.requests),
             max_steps_per_request=args.steps,
+            engine_args=args.engine_arg,
         )
-        model = AutoModelForCausalLM.from_pretrained(
-            args.model,
-            local_files_only=True,
-            use_safetensors=True,
-            torch_dtype=torch.bfloat16,
-            attn_implementation="eager",
-        ).to("cuda").eval()
-        expected, teacher_requests = generate_reference(model, records, args.steps)
-        del model
-        torch.cuda.empty_cache()
-
         args.report.parent.mkdir(parents=True, exist_ok=True)
+        reference_path = args.report.with_suffix(".hf.json")
+        try:
+            child = subprocess.run([
+                sys.executable, str(Path(__file__).resolve()),
+                "--model", str(args.model), "--engine-contract", str(args.engine_contract),
+                "--requests", str(args.requests), "--report", str(args.report),
+                "--steps", str(args.steps), "--reference-child", str(reference_path),
+            ])
+            saved = json.loads(reference_path.read_text(encoding="utf-8")) if reference_path.exists() else {}
+        finally:
+            if not args.keep_reference:
+                reference_path.unlink(missing_ok=True)
+        if "skipped" in saved:
+            report.update(status="skipped", reason=saved["skipped"])
+            write_report(args.report, report)
+            return SKIPPED
+        if child.returncode or "expected" not in saved:
+            raise RuntimeError(f"Reference process exited {child.returncode}")
+        if len(saved["teacher_requests"]) != len(records):
+            raise RuntimeError("Reference process returned the wrong number of requests")
+        report.update(device=saved["device"])
+        expected = {(row[0], row[1]): row[2] for row in saved["expected"]}
+        teacher_requests = saved["teacher_requests"]
+
         teacher_path.write_text(json.dumps(teacher_requests) + "\n", encoding="utf-8")
         command = [
             str(args.engine_contract.resolve()),
             "--model", str(args.model.resolve()),
             "--requests", str(teacher_path.resolve()),
             "--output", str(output_path.resolve()),
+            *args.engine_arg,
         ]
         completed = subprocess.run(
             command,

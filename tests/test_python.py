@@ -6,6 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
+import compare_schedulers
 import reference
 import tokenizer
 
@@ -78,6 +79,20 @@ class ToolTests(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(output.read_text(encoding="utf-8"), "keep this")
+
+    def test_scheduler_workload(self):
+        burst = compare_schedulers.make_workload(40, 5, 0.0, 384, 256)
+        self.assertEqual(burst, compare_schedulers.make_workload(40, 5, 0.0, 384, 256))
+        self.assertEqual({r["arrival_ms"] for r in burst}, {0.0})
+        self.assertEqual([r["id"] for r in burst], list(range(40)))
+        for r in burst:
+            self.assertTrue(16 <= len(r["prompt_tokens"]) <= 384 and r["prompt_tokens"][0] == 128000)
+            self.assertTrue(8 <= r["max_new_tokens"] <= 256)
+            self.assertTrue(all(0 <= t < 128256 for t in r["prompt_tokens"]))
+        self.assertGreater(len({r["max_new_tokens"] for r in burst}), 10)
+        timed = [r["arrival_ms"] for r in compare_schedulers.make_workload(40, 5, 4.0, 384, 256)]
+        self.assertEqual(timed, sorted(timed))
+        self.assertTrue(timed[-1] > 0)
 
 
 if __name__ == "__main__":

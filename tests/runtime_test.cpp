@@ -1,4 +1,6 @@
 #include "runtime.h"
+#include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <map>
 #include <stdexcept>
@@ -18,6 +20,9 @@ public:
     std::map<RequestId, std::vector<int>> scripts;
     std::map<RequestId, std::size_t> active;
     std::map<RequestId, std::size_t> active_at_admission;
+    std::vector<std::size_t> decode_sizes;
+    std::size_t max_active_seen = 0;
+    std::vector<std::size_t> prefill_batches;  // prompts per prefill_batch call
     bool fail_decode = false;
 
     TokenOutput prefill(RequestId id, const std::vector<int>&) override
@@ -25,6 +30,7 @@ public:
         active_at_admission[id] = active.size();
         require(!active.contains(id), "request admitted twice");
         active[id] = 0;
+        max_active_seen = std::max(max_active_seen, active.size());
         return {scripts.at(id).at(0), {}};
     }
 
@@ -34,6 +40,8 @@ public:
         if (fail_decode)
             throw std::runtime_error("decode failed");
         require(ids.size() == last_tokens.size(), "decode input sizes differ");
+        require(ids.size() == active.size(), "decode must include every active request");
+        decode_sizes.push_back(ids.size());
         std::vector<TokenOutput> outputs;
         for (std::size_t i = 0; i < ids.size(); ++i) {
             auto& position = active.at(ids[i]);
@@ -41,6 +49,13 @@ public:
             outputs.push_back({scripts.at(ids[i]).at(++position), {}});
         }
         return outputs;
+    }
+
+    std::vector<TokenOutput> prefill_batch(const std::vector<RequestId>& ids,
+                                           const std::vector<std::vector<int>>& prompts) override
+    {
+        prefill_batches.push_back(ids.size());
+        return Executor::prefill_batch(ids, prompts);
     }
 
     void release(RequestId id) override
@@ -86,7 +101,7 @@ void invalid_requests()
     const std::vector<Request> invalid = {
         {-1, {1}, 1}, {0, {}, 1}, {0, {-1}, 1}, {0, {vocabulary_size}, 1},
         {0, {1}, 0}, {0, {1}, max_sequence_tokens},
-        {0, std::vector<int>(max_prompt_tokens + 1, 1), 1},
+        {0, std::vector<int>(max_prompt_tokens + 1, 1), 1}, {0, {1}, 1, -1},
     };
     for (const auto& request : invalid) {
         bool rejected = false;
@@ -121,12 +136,206 @@ void failure_cleanup()
     require(failed && executor.active.empty(), "decode error must propagate and release requests");
 }
 
+std::vector<Result> run(FakeExecutor& executor, const std::vector<Request>& input, const SchedulerOptions& options)
+{
+    BoundedQueue<Request> requests(input.size());
+    for (const auto& request : input)
+        require(requests.push(request), "queue rejected a request");
+    requests.close();
+    std::vector<Result> results;
+    run_scheduler(executor, requests, options, [&](const Result& result) {
+        results.push_back(result);
+    });
+    return results;
+}
+
+// Request 1 needs four decode steps, requests 2 and 3 one each.
+std::vector<Request> uneven_workload(FakeExecutor& executor)
+{
+    executor.scripts = {{1, {11, 12, 13, 14, 15}}, {2, {21, 22}}, {3, {31, 32}}};
+    return {{1, {7}, 5}, {2, {7}, 2}, {3, {7}, 2}};
+}
+
+void continuous_refills_freed_slots()
+{
+    FakeExecutor executor;
+    auto input = uneven_workload(executor);
+    SchedulerOptions options;
+    options.policy = Policy::continuous;
+    options.max_active = 2;
+    auto results = run(executor, input, options);
+    require(results.size() == 3, "every request must complete");
+    require(results[0].id == 2 && results[1].id == 3 && results[2].id == 1, "short requests must finish first");
+    require(executor.active_at_admission.at(3) == 1, "continuous batching must admit into a freed slot");
+    require(executor.max_active_seen == 2, "continuous batching exceeded its slot limit");
+    require(executor.decode_sizes == std::vector<std::size_t>({2, 2, 1, 1}), "wrong continuous decode batches");
+    require(results[2].output_tokens == std::vector<int>({11, 12, 13, 14, 15}), "long request tokens changed");
+    require(executor.active.empty(), "finished requests leaked resources");
+}
+
+void fixed_waits_for_whole_group()
+{
+    FakeExecutor executor;
+    auto input = uneven_workload(executor);
+    SchedulerOptions options;
+    options.max_active = 2;
+    auto results = run(executor, input, options);
+    require(results.size() == 3, "every request must complete");
+    require(executor.active_at_admission.at(3) == 0, "fixed batching admitted into a running group");
+    require(executor.decode_sizes == std::vector<std::size_t>({2, 1, 1, 1, 1}), "wrong fixed decode batches");
+}
+
+void decode_steps_compare()
+{
+    // Each decode step costs one pass over the weights. For these lengths and
+    // 4 slots, fixed batching needs 7 + 7 = 14 steps and continuous batching 8
+    // for the same 26 output tokens.
+    std::vector<Request> input;
+    std::map<RequestId, std::vector<int>> scripts;
+    const int lengths[] = {8, 2, 2, 2, 8, 2, 2};
+    for (int id = 0; id < 7; ++id) {
+        input.push_back({id, {5}, lengths[id]});
+        scripts[id] = std::vector<int>(lengths[id], 1000 + id);
+    }
+    std::size_t steps[2] = {};
+    for (auto policy : {Policy::fixed, Policy::continuous}) {
+        FakeExecutor executor;
+        executor.scripts = scripts;
+        SchedulerOptions options;
+        options.policy = policy;
+        options.max_active = 4;
+        auto results = run(executor, input, options);
+        require(results.size() == input.size(), "every request must complete");
+        steps[policy == Policy::continuous] = executor.decode_sizes.size();
+    }
+    require(steps[0] == 14 && steps[1] == 8, "unexpected decode step counts");
+}
+
+void ignore_eos_runs_to_length()
+{
+    FakeExecutor executor;
+    executor.scripts = {{4, {128009, 128001, 5}}};
+    SchedulerOptions options;
+    options.policy = Policy::continuous;
+    options.ignore_eos = true;
+    auto results = run(executor, {{4, {7}, 3}}, options);
+    require(results.size() == 1 && results[0].output_tokens == std::vector<int>({128009, 128001, 5}) &&
+                results[0].finish_reason == "length",
+            "ignore_eos must stop only at the length limit");
+}
+
+void continuous_failure_cleanup()
+{
+    FakeExecutor executor;
+    auto input = uneven_workload(executor);
+    executor.fail_decode = true;
+    SchedulerOptions options;
+    options.policy = Policy::continuous;
+    bool failed = false;
+    try {
+        run(executor, input, options);
+    } catch (const std::runtime_error&) {
+        failed = true;
+    }
+    require(failed && executor.active.empty(), "decode error must propagate and release requests");
+}
+
+void continuous_waits_for_late_requests()
+{
+    // Request 9 arrives after the scheduler has emptied the queue once.
+    FakeExecutor executor;
+    executor.scripts = {{8, {81, 82}}, {9, {91, 92}}};
+    BoundedQueue<Request> requests(2);
+    std::jthread producer([&] {
+        requests.push({8, {7}, 2});
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        requests.push({9, {7}, 2, 20});
+        requests.close();
+    });
+    SchedulerOptions options;
+    options.policy = Policy::continuous;
+    std::vector<Result> results;
+    run_scheduler(executor, requests, options, [&](const Result& result) {
+        results.push_back(result);
+    });
+    require(results.size() == 2 && results[1].id == 9, "a late request must still be served");
+    require(results[1].arrival_at_ms == 20 && results[1].queue_ms > -5,
+            "latency must be measured from the request's arrival");
+}
+
+void fixed_timeout_starts_partial_group()
+{
+    // Without a timeout the group would wait 50 ms for request 2 and admit both.
+    FakeExecutor executor;
+    executor.scripts = {{1, {11}}, {2, {21}}};
+    BoundedQueue<Request> requests(2);
+    requests.push({1, {7}, 1});
+    SchedulerOptions options;
+    options.max_active = 2;
+    options.batch_timeout_ms = 0;
+    std::vector<Result> results;
+    std::jthread producer([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        requests.push({2, {7}, 1});
+        requests.close();
+    });
+    run_scheduler(executor, requests, options, [&](const Result& result) {
+        results.push_back(result);
+    });
+    require(results.size() == 2 && results[0].id == 1 && results[0].finished_at_ms < 40,
+            "a zero timeout must start the group without waiting");
+}
+
+void batched_prefill_packs_prompts()
+{
+    // 200 + 200 tokens fit the 512-token budget; the third prompt starts a new call.
+    FakeExecutor executor;
+    executor.scripts = {{1, {11, 12}}, {2, {21, 22}}, {3, {31, 32}}, {4, {41}}};
+    std::vector<Request> input = {{1, std::vector<int>(200, 5), 2}, {2, std::vector<int>(200, 5), 2},
+                                  {3, std::vector<int>(200, 5), 2}, {4, {5}, 1}};
+    for (auto policy : {Policy::fixed, Policy::continuous}) {
+        executor.prefill_batches.clear();
+        executor.active_at_admission.clear();
+        SchedulerOptions options;
+        options.policy = policy;
+        options.batched_prefill = true;
+        auto results = run(executor, input, options);
+        require(results.size() == 4 && executor.active.empty(), "batched prefill lost a request");
+        require(executor.prefill_batches == std::vector<std::size_t>({2, 2}),
+                "prompts must be packed up to 512 tokens per call");
+        require(results[0].id == 4 && results[0].output_tokens == std::vector<int>({41}),
+                "a one-token request must finish at its batched prefill");
+    }
+}
+
+void queue_operations()
+{
+    BoundedQueue<int> queue(2);
+    require(!queue.try_pop(), "try_pop on an empty queue must return nothing");
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(5);
+    require(!queue.pop_until(deadline), "pop_until must time out on an empty queue");
+    require(queue.push(1) && queue.push(2), "push failed");
+    require(queue.try_pop() == 1, "try_pop must return the oldest value");
+    queue.close();
+    require(!queue.drained(), "a closed queue that still holds values is not drained");
+    require(queue.pop() == 2 && queue.drained() && !queue.push(3), "close must drain and reject pushes");
+}
+
 int main()
 {
     try {
         batching();
         invalid_requests();
         failure_cleanup();
+        continuous_refills_freed_slots();
+        fixed_waits_for_whole_group();
+        decode_steps_compare();
+        ignore_eos_runs_to_length();
+        continuous_failure_cleanup();
+        continuous_waits_for_late_requests();
+        fixed_timeout_starts_partial_group();
+        queue_operations();
+        batched_prefill_packs_prompts();
         std::cout << "runtime tests passed\n";
         return 0;
     } catch (const std::exception& error) {

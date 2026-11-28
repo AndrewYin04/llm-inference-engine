@@ -1,0 +1,12 @@
+{
+  "status": "failed",
+  "time_utc": "2026-11-28T14:18:21.888972+00:00",
+  "model_weights_required": false,
+  "git_head": "efdbb4f215c171d8eda955aba6accb041fc9a31f",
+  "git_dirty": true,
+  "torch": "2.8.0+cu128",
+  "transformers": "4.56.2",
+  "reference_device": "cpu",
+  "kernel_bench_sha256": "a7031fe496904a3b75df44ab2009394b8e805be29ef4649562a6088acffef21c",
+  "reason": "kernel_bench exited 127: /home/agent/school/llm-inference-engine/build-suite-sm75/kernel_bench: error while loading shared libraries: libcudart.so.13: cannot open shared object file: No such file or directory"
+}
