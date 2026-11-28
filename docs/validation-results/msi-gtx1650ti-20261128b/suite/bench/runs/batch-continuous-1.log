@@ -1,0 +1,69 @@
+/home/agent/school/llm-inference-engine/build-suite-sm75/inference --model /home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct --input /home/agent/school/llm-inference-engine/results/msi/run-preset-suite2/bench/workloads/mixed.json --output /home/agent/school/llm-inference-engine/results/msi/run-preset-suite2/bench/runs/batch-continuous-1.jsonl --policy continuous --batch-size 1 --warmup --preset optimized --ignore-eos
+{
+  "batch_size": 1,
+  "batch_timeout_ms": null,
+  "decode_ms": 75581.75213400005,
+  "decode_steps": 5507,
+  "device": "NVIDIA GeForce GTX 1650 Ti",
+  "elapsed_ms": 85539.589015,
+  "engine": {
+    "attention": "fast",
+    "cuda_graphs": true,
+    "fused_norm": true,
+    "gemm": "custom",
+    "op_timing": false,
+    "output": "gpu"
+  },
+  "executor_busy_fraction": 0.9999524667227563,
+  "executor_idle_ms": 4.065976999962004,
+  "gpu_busy_ms": 85503.59583091736,
+  "gpu_decode": {
+    "calls": 5507,
+    "gpu_ms": 75550.6966342926,
+    "op_ms": {},
+    "rows": 5507
+  },
+  "gpu_prefill": {
+    "calls": 64,
+    "gpu_ms": 9952.899196624756,
+    "op_ms": {},
+    "rows": 7229
+  },
+  "host_overhead_ms": 31.927207082684617,
+  "ignore_eos": true,
+  "load_ms": 1112.458042,
+  "mean_decode_batch": 1.0,
+  "model_dir": "/home/agent/school/llm-inference-engine/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 5571,
+  "p95_total_ms": 79955.725383,
+  "prefill": "batched",
+  "prefill_calls": 64,
+  "prefill_ms": 9953.770903999994,
+  "queue_ms": {
+    "max": 84021.867083,
+    "mean": 41767.68103440626,
+    "p50": 41134.895013,
+    "p95": 78893.45188,
+    "p99": 84021.867083
+  },
+  "requests": 64,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 1.0,
+  "status": "completed",
+  "tokens_per_second": 65.12773867808838,
+  "total_ms": {
+    "max": 85539.551224,
+    "mean": 43104.19250937501,
+    "p50": 42559.072731,
+    "p95": 79955.725383,
+    "p99": 85539.551224
+  },
+  "ttft_ms": {
+    "max": 84048.727912,
+    "mean": 41923.20870478126,
+    "p50": 41204.534918,
+    "p95": 79239.153789,
+    "p99": 84048.727912
+  },
+  "warmup_ms": 29.085853
+}
