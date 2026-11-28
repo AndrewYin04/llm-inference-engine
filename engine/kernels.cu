@@ -50,7 +50,7 @@ __global__ void rms_kernel(const __nv_bfloat16* input, const __nv_bfloat16* weig
     }
 }
 
-__global__ void rope_kernel(__nv_bfloat16* input, const int* positions, int heads)
+__global__ void rope_kernel(__nv_bfloat16* input, const int* positions, int heads, float factor)
 {
     int row = blockIdx.x;
     int head = blockIdx.y;
@@ -58,10 +58,10 @@ __global__ void rope_kernel(__nv_bfloat16* input, const int* positions, int head
     float frequency = powf(500000.0f, -2.0f * pair / head_dim);
     float wavelength = 6.283185307179586f / frequency;
     if (wavelength > 8192.0f) {
-        frequency /= 8.0f;
+        frequency /= factor;
     } else if (wavelength >= 2048.0f) {
         float smooth = (8192.0f / wavelength - 1.0f) / 3.0f;
-        frequency = (1.0f - smooth) * frequency / 8.0f + smooth * frequency;
+        frequency = (1.0f - smooth) * frequency / factor + smooth * frequency;
     }
 
     float angle = positions[row] * frequency;
@@ -156,54 +156,100 @@ __global__ void attention_kernel(const __nv_bfloat16* query, const __nv_bfloat16
     output[row * hidden + head * head_dim + dim] = __float2bfloat16(accumulator);
 }
 
+constexpr int argmax_threads = 1024;
+
+__global__ void argmax_kernel(const __nv_bfloat16* logits, int* tokens, int width)
+{
+    __shared__ float best_values[argmax_threads];
+    __shared__ int best_indices[argmax_threads];
+    const __nv_bfloat16* row = logits + static_cast<std::size_t>(blockIdx.x) * width;
+    int nonfinite = 0;
+    float best = -INFINITY;
+    int index = width;
+    for (int col = threadIdx.x; col < width; col += blockDim.x) {
+        float value = __bfloat162float(row[col]);
+        if (!isfinite(value))
+            nonfinite = 1;
+        else if (value > best || index == width) {
+            best = value;
+            index = col;
+        }
+    }
+    best_values[threadIdx.x] = best;
+    best_indices[threadIdx.x] = index;
+    nonfinite = __syncthreads_or(nonfinite);
+    for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+        if (threadIdx.x < stride) {
+            float other = best_values[threadIdx.x + stride];
+            int other_index = best_indices[threadIdx.x + stride];
+            if (other > best_values[threadIdx.x] ||
+                (other == best_values[threadIdx.x] && other_index < best_indices[threadIdx.x])) {
+                best_values[threadIdx.x] = other;
+                best_indices[threadIdx.x] = other_index;
+            }
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0)
+        tokens[blockIdx.x] = nonfinite ? -1 : best_indices[0];
 }
 
-void embedding(const int* tokens, const __nv_bfloat16* weight, __nv_bfloat16* output, int rows)
+}
+
+void embedding(const int* tokens, const __nv_bfloat16* weight, __nv_bfloat16* output, int rows, cudaStream_t stream)
 {
-    embedding_kernel<<<rows, 256>>>(tokens, weight, output);
+    embedding_kernel<<<rows, 256, 0, stream>>>(tokens, weight, output);
     check_launch();
 }
 
 void rms_norm(const __nv_bfloat16* input, const __nv_bfloat16* weight, __nv_bfloat16* output, int rows, int width,
-              float epsilon)
+              float epsilon, cudaStream_t stream)
 {
     if (rows <= 0 || width <= 0 || !std::isfinite(epsilon) || epsilon <= 0.0f)
         throw std::invalid_argument("invalid RMSNorm dimensions or epsilon");
-    rms_kernel<<<rows, 256>>>(input, weight, output, width, epsilon);
+    rms_kernel<<<rows, 256, 0, stream>>>(input, weight, output, width, epsilon);
     check_launch();
 }
 
-void rope(__nv_bfloat16* input, const int* positions, int rows, int heads)
+void rope(__nv_bfloat16* input, const int* positions, int rows, int heads, float factor, cudaStream_t stream)
 {
-    if (rows <= 0 || heads <= 0)
+    if (rows <= 0 || heads <= 0 || !(factor >= 1.0f))
         throw std::invalid_argument("invalid RoPE dimensions");
-    rope_kernel<<<dim3(rows, heads), head_dim / 2>>>(input, positions, heads);
+    rope_kernel<<<dim3(rows, heads), head_dim / 2, 0, stream>>>(input, positions, heads, factor);
     check_launch();
 }
 
-void residual(__nv_bfloat16* hidden_state, const __nv_bfloat16* addend, int rows)
+void residual(__nv_bfloat16* hidden_state, const __nv_bfloat16* addend, int rows, cudaStream_t stream)
 {
-    residual_kernel<<<(rows * hidden + 255) / 256, 256>>>(hidden_state, addend, rows * hidden);
+    residual_kernel<<<(rows * hidden + 255) / 256, 256, 0, stream>>>(hidden_state, addend, rows * hidden);
     check_launch();
 }
 
-void silu_product(__nv_bfloat16* gate, const __nv_bfloat16* up, int rows)
+void silu_product(__nv_bfloat16* gate, const __nv_bfloat16* up, int rows, cudaStream_t stream)
 {
-    silu_kernel<<<(rows * intermediate + 255) / 256, 256>>>(gate, up, rows * intermediate);
+    silu_kernel<<<(rows * intermediate + 255) / 256, 256, 0, stream>>>(gate, up, rows * intermediate);
     check_launch();
 }
 
 void store_kv(const __nv_bfloat16* key, const __nv_bfloat16* value, __nv_bfloat16* cache, const int* slots,
-              const int* positions, int rows, int layer)
+              const int* positions, int rows, int layer, cudaStream_t stream)
 {
-    store_kernel<<<rows, 256>>>(key, value, cache, slots, positions, layer);
+    store_kernel<<<rows, 256, 0, stream>>>(key, value, cache, slots, positions, layer);
     check_launch();
 }
 
 void attention(const __nv_bfloat16* query, const __nv_bfloat16* cache, const int* slots, const int* positions,
-               __nv_bfloat16* output, int rows, int layer)
+               __nv_bfloat16* output, int rows, int layer, cudaStream_t stream)
 {
-    attention_kernel<<<dim3(rows, query_heads), head_dim>>>(query, cache, slots, positions, output, layer);
+    attention_kernel<<<dim3(rows, query_heads), head_dim, 0, stream>>>(query, cache, slots, positions, output, layer);
+    check_launch();
+}
+
+void argmax(const __nv_bfloat16* logits, int* tokens, int rows, int width, cudaStream_t stream)
+{
+    if (rows <= 0 || width <= 0)
+        throw std::invalid_argument("invalid argmax dimensions");
+    argmax_kernel<<<rows, argmax_threads, 0, stream>>>(logits, tokens, width);
     check_launch();
 }
 
