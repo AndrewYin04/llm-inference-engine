@@ -82,7 +82,7 @@ One process can measure any combination with the same weights and inputs.
 \toprule
 Member & Change & Effect on the \device{} \\
 \midrule
-Tu & GQA attention: 1 block per KV head serves 4 query heads; parallel over tokens; 16-byte KV writes & 10--47$\times$ faster decode attention, 6--9$\times$ prefill \\
+Tu & GQA attention: 1 block per KV head serves 4 query heads; parallel over tokens; 16-byte KV writes & 10--54$\times$ faster decode attention, 6--9$\times$ prefill \\
 Aaron & Residual fused into RMSNorm; one RoPE launch; vectorized norm and SiLU & 16 $\to$ 10 launches per layer; norms 2--2.5$\times$ \\
 Rayaan & Fused QKV/gate-up; tuned cuBLASLt; weight-streaming decode GEMM; fused logits + argmax & decode GEMM 5.6$\times$ faster than cuBLAS on Turing \\
 Andrew & Continuous batching; batched prefill + pack kernel; streams, CUDA graphs; instrumentation & see the ladder \\
@@ -144,8 +144,9 @@ throughput \schedNaiveThroughput$\times$, p95 latency \schedNaiveLatency$\times$
 throughput \schedOptThroughput$\times$, p95 \schedOptLatency$\times$.
 
 \vspace{0.6em}
-Why smaller: on Turing the decode GEMM's cost grows with rows (14\,ms at 1 row, 24\,ms at 16),
-and prefill dominates the rest. Tensor cores on the GH200 make extra rows nearly free.
+Why smaller: continuous batching still halves the decode steps (872 $\to$ 420), but the
+custom GEMM's step grows with rows (13.7\,ms at 1 row, 30.3\,ms at 16). With cuBLAS, as with
+tensor cores on the GH200, extra rows are nearly free.
 \column{0.56\textwidth}
 \begin{tikzpicture}
 \begin{axis}[width=\linewidth, height=5.4cm, xlabel={offered load}, ylabel={p95 TTFT (s)},
@@ -168,10 +169,10 @@ and prefill dominates the rest. Tensor cores on the GH200 make extra rows nearly
 \small
 \begin{itemize}
 \item Projections dominate both engines; the 128,256-word output projection is second.
-\item Attention: from 6.8\% to 1.9\% of decode time.
-\item Amdahl: on this GPU, the remaining gain is in matrix work and prefill.
-\item GPU token selection removed nearly all host overhead; CUDA graphs saved $<$1\%
-  (1.3\,$\mu$s per launch vs a 24\,ms step).
+\item Attention: from 12.5\,ms (13\%) to 0.9\,ms (3\%) per step.
+\item Amdahl: everything but projections and output is under 2\% of optimized decode time.
+\item GPU token selection cut host overhead from 2.2\,s to 5\,ms per run; CUDA graphs changed
+  nothing (1.3\,$\mu$s per launch vs a 30\,ms step).
 \end{itemize}
 \end{columns}
 \end{frame}
