@@ -55,7 +55,10 @@ find_tools() {
     local nvcc_dir cuda roots=() tool found
     nvcc_dir=$(dirname "$(command -v nvcc 2>/dev/null || echo /nonexistent/bin/nvcc)")
     cuda=${CUDA_HOME:-${TACC_CUDA_DIR:-$(dirname "$nvcc_dir")}}
-    for root in "$cuda" "${TACC_CUDA_DIR:-}" "${NVHPC_ROOT:-}" "${TACC_NVIDIA_DIR:-}" /opt/nvidia; do
+    # In the NVIDIA HPC SDK, cuda/<version> sits beside profilers/Nsight_*.
+    local sdk
+    sdk=$(dirname "$(dirname "$cuda")")
+    for root in "$cuda" "${TACC_CUDA_DIR:-}" "$sdk/profilers" "${NVHPC_ROOT:-}" "${TACC_NVIDIA_DIR:-}" /opt/nvidia; do
         [ -n "$root" ] && [ -d "$root" ] && roots+=("$root")
     done
     for tool in compute-sanitizer nsys ncu; do
