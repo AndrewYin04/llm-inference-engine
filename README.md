@@ -6,6 +6,10 @@ Fixed batching admits a group of requests and waits for the whole group to finis
 
 The proposal targets at least 16 simultaneously active requests and at least 25% higher throughput with p95 request latency no more than 25% above the fixed-batch baseline on the same mixed-length workload. These are evaluation targets, not measured results. Use generated output tokens per second for the implementation's throughput measurement.
 
+## Visual progress demo
+
+The [Inference Observatory](demo/README.md) presents Rayaan's committed GH200 generation run, Tu's measured attention/cache checks, and an interactive fixed-versus-continuous admission illustration. Open `demo/dist/index.html` directly in a modern browser; no GPU or dependencies are needed. This is recorded execution plus a clearly labeled scheduler simulation, with links to the original evidence. See the demo guide for a three-minute presentation walkthrough and data regeneration instructions.
+
 ## Current implementation status
 
 Continuous batching, the optimized kernels, the benchmark suite, the report, and the MSI GPU results are on `feature/continuous-batching`, based on `main`. To run everything on Vista, follow the [Vista runbook](docs/vista-runbook.md). This branch contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed from this branch.
@@ -49,6 +53,8 @@ These responsibilities come from the committed [proposal](continuous-batching-pr
 Baseline code already existing in someone's area does not mean that owner's task is complete. Each owner must understand it, establish correctness, and provide measurements for a bounded change. Coordinate edits because multiple owners share `engine/kernels.cu` and `engine/engine.cu`.
 
 Tu's concrete first task and the attention/cache data layout are described in [Tu's attention and KV-cache work plan](docs/tu-attention-plan.md).
+
+For the progress checkpoint, [Tu's model-free attention/cache demo](docs/checkpoint-attention-demo.md) provides focused cache-isolation and attention checks plus baseline GPU timings, without model weights or Python packages. This work is on `feature/tu-attention-checkpoint`, based on the fixed-cache inference baseline. Tu completed six fixed-cache attention/cache cases on Vista with no cache mismatches and a clean memcheck, and recorded CUDA-event timings. The [original reports and logs](docs/checkpoint-evidence/attention-20261110-142939/) identify the tested source. These component checks are separate from the combined engine model comparison described above.
 
 ## Code map and execution contract
 
