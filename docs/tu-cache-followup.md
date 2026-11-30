@@ -120,3 +120,15 @@ python3 python/cache_experiment.py --engine build-cache-followup/inference \
   --model "$MODEL_DIR" --output "$MODEL_RUN_DIR/end-to-end-gemm-control" \
   --gemm fused --slots 1 --repeats 3
 ```
+
+## Admission-shape control
+
+The longer cuBLAS fused-projection control completed all five pairs at 1 and 4 slots with exact token agreement (terminal-reported throughput ratios 1.0048x and 0.9884x). It stopped at 16 slots on request 47, token index 4, in fused repeat 1. Inspection of output admission timestamps showed different prefill groups: request 47 was with request 46 in the reference and alone in the divergent run, with grouping already different at the third prefill call. This establishes a batching-shape confound, not the numerical cause of the mismatch. Changing only the projection backend did not resolve repeatability. No consistent whole-engine benefit is established.
+
+The runner now accepts `--policy fixed` (default remains continuous). With EOS ignored, the same input order, fixed full groups, and `--gemm fused`, this controls admission grouping and removes explicit Lt autotuning. Run the 16-slot comparison into a new directory; keep exact token equality. This measures fixed-batch inference, not continuous batching, and must be labeled as such. If tokens still diverge, inspect logits and execution rather than accepting the speed measurements.
+
+```sh
+python3 python/cache_experiment.py --engine build-cache-followup/inference \
+  --model "$MODEL_DIR" --output "$MODEL_RUN_DIR/end-to-end-fixed-control" \
+  --gemm fused --policy fixed --slots 16 --repeats 5
+```

@@ -62,15 +62,17 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
             self.assertEqual(set(report["by_slots"]), {"1", "4", "16"})
             self.assertEqual(report["by_slots"]["4"]["summary"]["throughput_ratio_fused_over_separate"], 1.2)
             control = root / "control"
-            result = subprocess.run(command + ["--output", str(control), "--gemm", "fused", "--slots", "1"],
+            result = subprocess.run(command + ["--output", str(control), "--gemm", "fused", "--slots", "1", "--policy", "fixed"],
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads((control / "report.json").read_text())
             self.assertEqual(report["projection_override"], "fused")
+            self.assertEqual(report["policy"], "fixed")
             self.assertEqual(set(report["by_slots"]), {"1"})
             for log in control.glob("*.log"):
                 actual_command = json.loads(log.read_text().splitlines()[0])
                 self.assertEqual(actual_command[actual_command.index("--gemm") + 1], "fused")
+                self.assertEqual(actual_command[actual_command.index("--policy") + 1], "fixed")
             (root / "mismatch").touch()
             failed = root / "failure"
             result = subprocess.run(command + ["--output", str(failed)], capture_output=True, text=True)

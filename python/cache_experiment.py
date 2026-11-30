@@ -58,6 +58,8 @@ def main():
                         help="override both variants' projection backend; fused avoids Lt autotuning")
     parser.add_argument("--slots", type=int, nargs="+", default=[1, 4, 16],
                         help="slot counts to test (default: 1 4 16)")
+    parser.add_argument("--policy", choices=("fixed", "continuous"), default="continuous",
+                        help="fixed waits for full admission groups; useful for repeatable-shape controls")
     args = parser.parse_args()
     if not 1 <= args.repeats <= 100:
         parser.error("repeats must be 1..100")
@@ -70,11 +72,12 @@ def main():
     workload = args.output / "requests.json"
     workload.write_text(json.dumps(requests, indent=2) + "\n")
     report = {
-        "status": "running", "scope": "same GPU/model/workload; optimized preset, continuous batching, fusion toggle only",
+        "status": "running", "scope": "same GPU/model/workload and selected policy/backend; fusion toggle only",
         "engine_sha256": hashlib.sha256(args.engine.read_bytes()).hexdigest(),
         "workload_sha256": hashlib.sha256(workload.read_bytes()).hexdigest(),
         "model_path": str(args.model.resolve()), "repeats": args.repeats, "by_slots": {},
         "projection_override": args.gemm, "slot_counts": args.slots,
+        "policy": args.policy,
         "interpretation": "Ratios and ranges describe these runs; do not infer statistical significance or enable a default from a microbenchmark alone.",
     }
     report_path = args.output / "report.json"
@@ -91,7 +94,7 @@ def main():
                     output = stem.with_suffix(".jsonl")
                     command = [str(args.engine.resolve()), "--model", str(args.model.resolve()),
                                "--input", str(workload.resolve()), "--output", str(output.resolve()),
-                               "--policy", "continuous", "--batch-size", str(slots),
+                               "--policy", args.policy, "--batch-size", str(slots),
                                "--ignore-eos", "--warmup", "--preset", "optimized"]
                     if variant == "fused":
                         command.append("--fused-rope-cache")
