@@ -44,6 +44,13 @@ output = Path(value('--output'))
 with output.open('w') as stream, Path(value('--stream')).open('w') as tokens:
     for index, request in enumerate(requests):
         request_id = request['id']
+        tokens.write(json.dumps(dict(id=request_id, event='admitted', at_ms=request_id)) + '\\n')
+        tokens.flush()
+        if index == 0 and os.environ.get('DEMO_TEST_HOLD') == 'admission':
+            deadline = time.monotonic() + 10
+            while not Path(os.environ['DEMO_TEST_RELEASE']).exists():
+                if time.monotonic() > deadline: sys.exit(4)
+                time.sleep(0.02)
         answer = 'answer ' + str(request_id)
         if os.environ.get('DEMO_TEST_LONG'):
             answer = ''.join('Line %02d\\n' % n for n in range(40)) + 'End of answer'
@@ -56,7 +63,7 @@ with output.open('w') as stream, Path(value('--stream')).open('w') as tokens:
             if index == 1 and position == 3 and os.environ.get('DEMO_TEST_FAIL'): sys.exit(3)
             hold = os.environ.get('DEMO_TEST_HOLD')
             hold_at = len(output_tokens) if hold == 'tail' else 6
-            if index == 0 and hold and position + 1 == hold_at:
+            if index == 0 and hold in ('prefix', 'tail') and position + 1 == hold_at:
                 deadline = time.monotonic() + 10
                 while not Path(os.environ['DEMO_TEST_RELEASE']).exists():
                     if time.monotonic() > deadline: sys.exit(4)
@@ -107,17 +114,17 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                                     capture_output=True, text=True)
             return result.stdout.splitlines()
 
-        self.wait_for(lambda: len(panes()) == 4)
+        self.wait_for(lambda: len(panes()) == 5)
         self.assertFalse(self.calls.exists())
         subprocess.run(["tmux", "-L", socket, "send-keys", "-t", panes()[0], "Enter"], check=True)
         return process
 
-    def rendered(self, output, index=0):
+    def rendered(self, output, index=0, colored=False):
         socket = json.loads((output / "config.json").read_text())["socket"]
         panes = subprocess.check_output(
             ["tmux", "-L", socket, "list-panes", "-F", "#{pane_id}"], text=True).splitlines()
         return subprocess.check_output(
-            ["tmux", "-L", socket, "capture-pane", "-p", "-t", panes[index]], text=True)
+            ["tmux", "-L", socket, "capture-pane", "-p", "-t", panes[index]] + (["-e"] if colored else []), text=True)
 
     @staticmethod
     def stop(process):
@@ -165,7 +172,7 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                     answer = json.loads((output / f"answer-{request_id}.json").read_text())
                     self.assertEqual(answer["text"], f"answer {request_id}")
                     self.assertEqual(answer["output_tokens"],
-                                     [event["token"] for event in events if event["id"] == request_id])
+                                     [event["token"] for event in events if event["id"] == request_id and "token" in event])
                     self.assertEqual(answer["finished_at_ms"], 100 + request_id)
                     self.assertEqual(answer["queue_ms"], request_id)
                     self.assertEqual(answer["ttft_ms"], request_id + 5)
@@ -177,6 +184,42 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                     self.assertIn(f"Finished {100 + request_id:.1f} ms after run start", rows)
                     self.assertEqual([row for row in rows if row.startswith("answer")], [f"answer {request_id}"])
                     self.assertEqual(rows.count(f"Full text: answer-{request_id}.json"), 1)
+
+    def test_scheduler_strip_shows_admission_before_tokens_and_completion(self):
+        self.env["DEMO_TEST_HOLD"] = "admission"
+        output = self.root / "scheduler"
+        process = self.start("continuous", output)
+        self.wait_for(lambda: "SERVICING" in self.rendered(output, 4))
+        self.assertFalse((output / "answer-11.json").exists())
+        self.assertEqual((output / "engine.jsonl").read_text(), "")
+        socket = json.loads((output / "config.json").read_text())["socket"]
+        for width, height in ((160, 50), (100, 42)):
+            subprocess.run(["tmux", "-L", socket, "resize-window", "-t", "demo:0",
+                            "-x", str(width), "-y", str(height)], check=True)
+            self.wait_for(lambda: "SERVICING" in self.rendered(output, 4) and "Prompt 11" in self.rendered(output, 4))
+            layout = subprocess.check_output(
+                ["tmux", "-L", socket, "list-panes", "-F",
+                 "#{pane_left} #{pane_top} #{pane_width} #{pane_height}"], text=True)
+            panes = [list(map(int, row.split())) for row in layout.splitlines()]
+            self.assertEqual((panes[4][0], panes[4][2]), (0, width))
+            self.assertEqual(len({pane[0] for pane in panes[:4]}), 2)
+            self.assertEqual(len({pane[1] for pane in panes[:4]}), 2)
+            self.assertTrue(all(pane[1] + pane[3] <= panes[4][1] for pane in panes[:4]))
+            screen = self.rendered(output, 4)
+            self.assertIn("continuous | 1/2 servicing", screen)
+            for request_id in (11, 22, 33, 44):
+                self.assertIn(f"Prompt {request_id}", screen)
+            self.assertEqual(screen.count("SERVICING"), 1)
+            self.assertEqual(screen.count("QUEUED"), 3)
+            colors = self.rendered(output, 4, colored=True)
+            self.assertRegex(colors, r"\x1b\[(?:\d+;)*36m")
+            self.assertRegex(colors, r"\x1b\[(?:\d+;)*33m")
+        self.release.touch()
+        transcript, _ = process.communicate(timeout=15)
+        self.assertEqual(process.returncode, 0, transcript)
+        self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 4)
+        self.assertNotIn("SERVICING", self.rendered(output, 4))
+        self.assertRegex(self.rendered(output, 4, colored=True), r"\x1b\[(?:\d+;)*32m")
 
     def test_long_answer_scrolls_while_generating_and_is_saved_in_full(self):
         self.env.update(DEMO_TEST_LONG="1", DEMO_TEST_HOLD="tail")
@@ -220,6 +263,12 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         status = json.loads((output / "status.json").read_text())
         self.assertEqual(status["status"], "failed")
         self.assertTrue(status["error"])
+        self.wait_for(lambda: "FAILED" in self.rendered(output, 4))
+        screen = self.rendered(output, 4)
+        self.assertEqual(screen.count("DONE"), 1)
+        self.assertEqual(screen.count("FAILED"), 3)
+        self.assertNotIn("SERVICING", screen)
+        self.assertRegex(self.rendered(output, 4, colored=True), r"\x1b\[(?:\d+;)*31m")
 
     def test_existing_run_is_not_overwritten(self):
         output = self.root / "existing"

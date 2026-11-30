@@ -227,9 +227,17 @@ int main(int argc, char** argv)
         const auto run_start = Clock::now();
         options.start = run_start;
         std::function<void(RequestId, int)> on_token;
+        std::function<void(RequestId)> on_admit;
         if (token_stream.is_open()) {
             on_token = [&](RequestId id, int token) {
                 const json event = {{"id", id}, {"token", token}, {"at_ms", milliseconds_since(run_start)}};
+                token_stream << event.dump() << '\n';
+                token_stream.flush();
+                if (!token_stream)
+                    throw std::runtime_error("cannot write token stream");
+            };
+            on_admit = [&](RequestId id) {
+                const json event = {{"id", id}, {"event", "admitted"}, {"at_ms", milliseconds_since(run_start)}};
                 token_stream << event.dump() << '\n';
                 token_stream.flush();
                 if (!token_stream)
@@ -292,7 +300,7 @@ int main(int argc, char** argv)
                 totals.push_back(result.total_ms);
                 ttfts.push_back(result.ttft_ms);
                 queues.push_back(result.queue_ms);
-            }, on_token);
+            }, on_token, on_admit);
         } catch (...) {
             requests.close();
             reader.join();

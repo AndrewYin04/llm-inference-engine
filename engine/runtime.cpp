@@ -29,9 +29,10 @@ class Scheduler
 public:
     Scheduler(Executor& executor, BoundedQueue<Request>& requests, const SchedulerOptions& options,
               const std::function<void(const Result&)>& on_result,
-              const std::function<void(RequestId, int)>& on_token)
+              const std::function<void(RequestId, int)>& on_token,
+              const std::function<void(RequestId)>& on_admit)
         : executor(executor), requests(requests), options(options), on_result(on_result), on_token(on_token),
-          start(options.start.value_or(Clock::now()))
+          on_admit(on_admit), start(options.start.value_or(Clock::now()))
     {
         if (options.max_active < 1 || options.max_active > max_requests)
             throw std::invalid_argument("batch size must be between 1 and 16");
@@ -73,6 +74,7 @@ private:
     const SchedulerOptions& options;
     const std::function<void(const Result&)>& on_result;
     const std::function<void(RequestId, int)>& on_token;
+    const std::function<void(RequestId)>& on_admit;
     const Clock::time_point start;
     std::vector<Active> active;
     std::unordered_set<RequestId> seen;
@@ -142,6 +144,9 @@ private:
             ids.push_back(group[i].id);
             prompts.push_back(group[i].prompt_tokens);
         }
+        if (on_admit)
+            for (auto id : ids)
+                on_admit(id);
         const auto before = Clock::now();
         auto outputs = end - begin == 1 ? std::vector<TokenOutput>{executor.prefill(ids[0], prompts[0])}
                                         : executor.prefill_batch(ids, prompts);
@@ -256,10 +261,11 @@ void validate_request(const Request& request)
 
 SchedulerStats run_scheduler(Executor& executor, BoundedQueue<Request>& requests, const SchedulerOptions& options,
                              const std::function<void(const Result&)>& on_result,
-                             const std::function<void(RequestId, int)>& on_token)
+                             const std::function<void(RequestId, int)>& on_token,
+                             const std::function<void(RequestId)>& on_admit)
 {
     try {
-        return Scheduler(executor, requests, options, on_result, on_token).run();
+        return Scheduler(executor, requests, options, on_result, on_token, on_admit).run();
     } catch (...) {
         requests.close();
         throw;

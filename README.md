@@ -15,13 +15,16 @@ The [Inference Observatory](demo/README.md) replays the measured GH200 fixed and
 `python/terminal_demo.py` opens four tmux panes with different prompts and runs
 one shared engine. Each pane shows tokens as they are generated and scrolls
 to keep the newest text visible. When a request finishes, it shows queue time,
-time to first token, and completion time. Two active slots leave requests waiting so
+time to first token, and completion time. A full-width scheduler strip below
+the answers shows each prompt as yellow **QUEUED**, cyan **SERVICING**, or green
+**DONE**. Servicing includes prefill and decode. Failed requests appear red.
+Two active slots leave requests waiting so
 the difference between fixed and continuous admission is visible.
 
 Run inside a Vista GPU allocation after loading the modules and activating
 the Python environment described in the [Vista runbook](docs/vista-runbook.md).
 The model and tmux must be available locally. Rebuild the engine after pulling
-this branch so the executable supports `--stream`. Start tmux from the
+this branch so `--stream` reports admission before the first token. Start tmux from the
 compute node, since a session on the login node does not move with an allocation.
 
 ```sh
@@ -47,7 +50,7 @@ records. The common limit also overrides any limits in that file.
 do not demonstrate refilling. EOS remains enabled, so output lengths and
 completion order depend on the answers.
 
-The demo reads real token events from `tokens.jsonl`; updates may show several
+The demo reads real admission and token events from `tokens.jsonl`; updates may show several
 tokens together between screen refreshes. Each `answer-<id>.json` contains
 the growing text and is replaced with the full answer and timings at completion.
 The final engine output, summary, and log are retained alongside it.

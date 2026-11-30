@@ -289,16 +289,21 @@ void streamed_tokens_match_results()
         options.batched_prefill = true;
         std::map<RequestId, std::vector<int>> streamed;
         std::map<RequestId, Result> completed;
+        std::map<RequestId, int> admissions;
         bool received_partial = false;
         run_scheduler(executor, requests, options, [&](const Result& result) {
             require(streamed.at(result.id) == result.output_tokens, "all tokens must arrive before completion");
             require(!completed.contains(result.id), "request completed more than once");
             completed[result.id] = result;
         }, [&](RequestId id, int token) {
+            require(admissions.at(id) == 1, "admission must precede tokens exactly once");
             require(!completed.contains(id), "token arrived after completion");
             streamed[id].push_back(token);
             if (id == 1 && streamed[id].size() == 1)
                 received_partial = true;
+        }, [&](RequestId id) {
+            require(!executor.active_at_admission.contains(id), "admission must precede prefill");
+            require(++admissions[id] == 1, "request admitted more than once");
         });
         require(received_partial, "a request must stream before reaching its token limit");
         require(streamed == executor.scripts && completed.size() == input.size(),
@@ -343,6 +348,34 @@ void token_callback_failure_cleanup()
             require(executor.active.empty() && executor.release_calls == std::map<RequestId, std::size_t>{{1, 1}, {2, 1}},
                     "token callback failure must release every admitted request exactly once");
         }
+    }
+}
+
+void admission_callback_failure_cleanup()
+{
+    struct CallbackFailure {};
+    for (auto policy : {Policy::fixed, Policy::continuous}) {
+        FakeExecutor executor;
+        executor.scripts = {{1, {11, 12}}, {2, {21, 22}}};
+        BoundedQueue<Request> requests(2);
+        requests.push({1, {7}, 2});
+        requests.push({2, {7}, 2});
+        SchedulerOptions options;
+        options.policy = policy;
+        options.max_active = 2;
+        bool failed = false;
+        try {
+            run_scheduler(executor, requests, options, [](const Result&) {}, {}, [&](RequestId id) {
+                if (id == 2)
+                    throw CallbackFailure{};
+            });
+        } catch (const CallbackFailure&) {
+            failed = true;
+        }
+        require(failed && requests.drained(), "admission callback failure must propagate and close input");
+        require(!executor.active_at_admission.contains(2), "failed admission must not start prefill");
+        require(executor.active.empty() && executor.release_calls == std::map<RequestId, std::size_t>{{1, 1}},
+                "admission callback failure must release the already active request");
     }
 }
 
@@ -441,6 +474,7 @@ int main()
         result_callback_failure_cleanup();
         streamed_tokens_match_results();
         token_callback_failure_cleanup();
+        admission_callback_failure_cleanup();
         continuous_waits_for_late_requests();
         fixed_timeout_starts_partial_group();
         queue_operations();
