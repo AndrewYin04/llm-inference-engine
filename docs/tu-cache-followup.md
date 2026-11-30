@@ -108,3 +108,15 @@ This simulates reuse at the kernel level. It does not exercise `Engine::release`
 ```
 
 After it passes, run the same `--reuse-only` command under memcheck, racecheck and synccheck with separate report/log filenames. The original six-case timed experiment is unchanged. Repeat its unsanitized measurements in fresh processes if allocation time permits, retaining every run rather than selecting the best one. These repetitions characterize component timing stability, not full-model performance.
+
+## Diagnosing fresh-process token variation
+
+Tu reported model-backed cache/base contracts and model-backed memcheck passing, including graph capture/replay and fusion option switching (eight logged near ties in batched comparisons; zero memcheck errors). These newer raw model artifacts still need review. The default end-to-end experiment then stopped at slot count 1: the first two fusion pairs and the third separate run matched, but the third fused run differed on 15 requests. This is unexplained run-to-run variation, not evidence that tolerance should be relaxed or that fusion caused the difference.
+
+`cache_experiment.py --gemm fused --slots 1 --repeats 3` runs a controlled comparison using fused projections through cuBLAS GEMM rather than the preset's per-process cuBLASLt autotuning. Both fusion variants retain the same projection backend. This is a diagnostic configuration, not the original optimized-preset experiment or a confirmed fix. If it passes, repeat at 1/4/16 slots with five repeats, labeling the backend. If it still diverges, retain the new report's first-difference details and investigate further. The strict token-equality gate remains in force.
+
+```sh
+python3 python/cache_experiment.py --engine build-cache-followup/inference \
+  --model "$MODEL_DIR" --output "$MODEL_RUN_DIR/end-to-end-gemm-control" \
+  --gemm fused --slots 1 --repeats 3
+```

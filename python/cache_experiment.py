@@ -54,9 +54,15 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new directory")
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--gemm", choices=("separate", "fused", "lt", "custom"),
+                        help="override both variants' projection backend; fused avoids Lt autotuning")
+    parser.add_argument("--slots", type=int, nargs="+", default=[1, 4, 16],
+                        help="slot counts to test (default: 1 4 16)")
     args = parser.parse_args()
     if not 1 <= args.repeats <= 100:
         parser.error("repeats must be 1..100")
+    if len(set(args.slots)) != len(args.slots) or any(not 1 <= n <= 16 for n in args.slots):
+        parser.error("slots must be distinct integers in 1..16")
     if not args.engine.is_file() or not (args.model / "model.safetensors").is_file():
         parser.error("engine or model.safetensors missing")
     args.output.mkdir(parents=True, exist_ok=False)
@@ -68,12 +74,13 @@ def main():
         "engine_sha256": hashlib.sha256(args.engine.read_bytes()).hexdigest(),
         "workload_sha256": hashlib.sha256(workload.read_bytes()).hexdigest(),
         "model_path": str(args.model.resolve()), "repeats": args.repeats, "by_slots": {},
+        "projection_override": args.gemm, "slot_counts": args.slots,
         "interpretation": "Ratios and ranges describe these runs; do not infer statistical significance or enable a default from a microbenchmark alone.",
     }
     report_path = args.output / "report.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n")
     try:
-        for slots in (1, 4, 16):
+        for slots in args.slots:
             pairs = []
             reference_tokens = None
             for repeat in range(args.repeats):
@@ -88,6 +95,8 @@ def main():
                                "--ignore-eos", "--warmup", "--preset", "optimized"]
                     if variant == "fused":
                         command.append("--fused-rope-cache")
+                    if args.gemm:
+                        command.extend(["--gemm", args.gemm])
                     with stem.with_suffix(".log").open("w") as log:
                         log.write(json.dumps(command) + "\n"); log.flush()
                         subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -95,6 +104,15 @@ def main():
                     if reference_tokens is None:
                         reference_tokens = tokens
                     if tokens != reference_tokens:
+                        differing = []
+                        for ident in sorted(tokens):
+                            actual, expected = tokens[ident], reference_tokens[ident]
+                            if actual != expected:
+                                index = next(i for i, (a, b) in enumerate(zip(actual, expected)) if a != b)
+                                differing.append({"id": ident, "first_token_index": index,
+                                                  "reference_token": expected[index], "actual_token": actual[index]})
+                        report["token_mismatch"] = {"slots": slots, "repeat": repeat, "variant": variant,
+                                                    "file": output.name, "requests": differing}
                         raise ValueError("generated tokens differ between paired runs; inspect numerical evidence before reporting performance")
                     summary = json.loads(Path(str(output) + ".summary.json").read_text())
                     if summary.get("status") != "completed":

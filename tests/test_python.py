@@ -61,11 +61,23 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
             self.assertEqual(report["status"], "passed")
             self.assertEqual(set(report["by_slots"]), {"1", "4", "16"})
             self.assertEqual(report["by_slots"]["4"]["summary"]["throughput_ratio_fused_over_separate"], 1.2)
+            control = root / "control"
+            result = subprocess.run(command + ["--output", str(control), "--gemm", "fused", "--slots", "1"],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads((control / "report.json").read_text())
+            self.assertEqual(report["projection_override"], "fused")
+            self.assertEqual(set(report["by_slots"]), {"1"})
+            for log in control.glob("*.log"):
+                actual_command = json.loads(log.read_text().splitlines()[0])
+                self.assertEqual(actual_command[actual_command.index("--gemm") + 1], "fused")
             (root / "mismatch").touch()
             failed = root / "failure"
             result = subprocess.run(command + ["--output", str(failed)], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(json.loads((failed / "report.json").read_text())["status"], "failed")
+            mismatch = json.loads((failed / "report.json").read_text())["token_mismatch"]
+            self.assertEqual(mismatch["requests"][0]["first_token_index"], 0)
             result = subprocess.run(command + ["--output", str(output)], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(json.loads((output / "report.json").read_text())["status"], "passed")
