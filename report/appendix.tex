@@ -1,0 +1,91 @@
+\appendix
+\section{Cache capacity calculation}
+\label{app:cache}
+One token reserves 32\,KiB across all 16 layers: keys and values, eight KV
+heads, head width 64, and BF16. Each 2,048-token slot is therefore 64\,MiB.
+In the made-up 16-request test input, live tokens fill 110.47\,MiB of the
+fixed 1,024\,MiB. Pages of 16 tokens would need 113\,MiB, not counting page
+tables or a spare pool. This is a calculation from
+\path{python/cache_budget.py}, not a measurement: we did not build paging,
+and the engine still allocates the full 1\,GiB.
+
+\section{Cache-fusion experiment}
+\label{app:fusion}
+\paragraph{Checks.} The separate cache branch's fusion fixture requires byte-identical
+QKV (including row padding), every cache element and attention outputs across
+six cases. The stale-tail test compares a clean cache with finite stale
+contents for four attention/fusion combinations, with packed prefill and
+three reordered appends. A negative control verifies old tails remain present.
+Model-backed tests reuse a slot containing 513 consumed tokens for a four-token
+prompt beside a live request, then test graph capture/replay and fusion
+switching. All pass on GH200; the model tests log eight accepted near ties,
+including with fusion disabled. Model-backed memcheck reports zero errors.
+
+\paragraph{Measurements.} RoPE and KV append still used separate launches. Tu's experimental fused kernel
+stores the same rounded rotated K directly to the cache while retaining
+Q/K outputs and copying V. Four GH200 runs compare six shapes with 31 paired
+samples each (three warmups, alternating AB/BA). At 16 decode rows/factor 8,
+the first run falls from 6.016 to 4.544 microseconds/layer; the median
+speedup across four runs is 1.358$\times$. Figure~\ref{fig:cachefusion} shows
+the full range. Component outputs are byte-identical and the focused checks
+and sanitizers pass.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{figures/cache-fusion.pdf}
+\caption{RoPE/KV-store fusion on GH200, one layer. Bar: median of four
+per-process latency ratios; whiskers: min--max. D labels decode rows, P labels
+packed prompt tokens; f is RoPE factor. Each process has 31 samples/variant.}
+\label{fig:cachefusion}
+\end{figure}
+
+In the five-pair fixed 16-slot control, 64 requests produce the same 5,571
+tokens with cuBLAS fused projections and CUDA graphs. Throughput changes
+from 3,897.59 [3,896.85--3,900.56] to 3,918.50 [3,915.98--3,920.21] tokens/s
+(median [range]), or 0.54\%. p95 latency changes from 1,342.34 to
+1,335.18 ms. Exact tokens and prefill groups match across all ten runs.
+The component gain affects a small fraction of inference; projections and
+other layers still dominate. We have no new Nsight profile establishing a
+bottleneck shift for this small extension.
+
+Continuous controls with the same projection backend complete five pairs at
+one and four slots, with throughput ratios 1.0048 and 0.9884 respectively.
+The four-slot ranges overlap. The 16-slot run fails exact tokens for one
+request and uses different prefill groups (50 versus 49). The original
+cuBLASLt-preset experiment also fails token equality, at one slot, where
+prefill grouping cannot be the cause (Section~\ref{sec:limits}). Neither experiment establishes a consistent continuous-batching gain from
+fusion. The experimental branch therefore keeps this option disabled in its
+optimized preset, and the kernel changes remain separate from main.
+
+\section{Instrumentation}
+\label{app:instr}
+The engine records a CUDA event pair around every forward pass, so each
+summary separates GPU time from executor wall time; the difference is host
+overhead. With \texttt{--op-timing} it also records events around each
+operation class (projection, attention, norm, \ldots). NVTX ranges label each
+prefill and decode step in Nsight Systems traces. Per request, the summary
+records arrival, admission, first token, and finish times, from which we
+report p50/p95/p99 latency, time to first token (TTFT), slot occupancy (mean
+decode batch divided by slots), and decode steps.
+
+\section{Results on both GPUs}
+\label{app:devices}
+Table~\ref{tab:devices} compares the two GPUs on the 64-request workload
+(median of three runs).
+\begin{table}[h]
+\caption{Best configuration on each GPU for the same workload. The GH200
+and laptop runs use the source revisions recorded in their evidence.}
+\label{tab:devices}
+\small
+\begin{tabular}{lrr}
+\toprule
+ & GH200 & GTX 1650 Ti \\
+\midrule
+Serial, original engine (tok/s) & \serialTokens & \msiserialTokens \\
+Best configuration (tok/s) & \bestTokens & \msibestTokens \\
+Speedup & \ladderSpeedup$\times$ & \msiladderSpeedup$\times$ \\
+Projections & cuBLASLt & custom GEMM \\
+Continuous/fixed throughput & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ \\
+Continuous/fixed p95 latency & \schedOptLatency$\times$ & \msischedOptLatency$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}

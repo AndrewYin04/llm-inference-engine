@@ -1,17 +1,17 @@
 \section{Correctness}
 \label{sec:precision}
 
+\subsection{Reference and tolerance}
 Original and optimized kernels passed PyTorch comparisons at
 $\mathrm{rtol}=0.02,\ \mathrm{atol}=0.02$: every
 norm, RoPE (factors 8 and 32), activation, and attention case up to 300
 tokens was bit-identical, and 2,048-token attention differed by at most
-$2.4\times10^{-4}$. Tu's model-free fixture checks both attention kernels
+$2.4\times10^{-4}$. We use a tolerance because parallel reductions add
+numbers in a different order, and BF16 rounding makes that order visible. Tu's model-free fixture checks both attention kernels
 against an independent scalar CPU reference on six batches of 1--16 requests
 and 16--2,047 tokens, and checks all 1\,GiB of the cache for stray writes;
 both kernels passed on both GPUs, and on the GH200 the new kernel was
-41$\times$ faster on the 2,047-token and 16-request cases. ThreadSanitizer found no data race in five runs of the
-scheduler tests, and memcheck, racecheck, and synccheck reported no errors on
-either GPU.
+41$\times$ faster on the 2,047-token and 16-request cases.
 
 The engine contracts (slot isolation, 16 requests at once, admission during
 decode) and all 16 combinations of attention, norm, and projection modes
@@ -53,7 +53,8 @@ every combination of runtime options.
 \end{table}
 
 
-\paragraph{Tests and CI.} CPU CTest runs the scheduler contracts, scalar attention
+\subsection{Tests and CI}
+Run \texttt{ctest --test-dir build} after a build. CPU CTest runs the scheduler contracts, scalar attention
 fixture and Python contracts. On pushes and pull requests, GitHub Actions runs
 those tests without CUDA, plus the runtime test five times under Clang~18
 ThreadSanitizer on Ubuntu~24.04. CI does not run GPU tests. On November~30,
@@ -61,32 +62,53 @@ Tu's complete Release CUDA build and all three CTest suites passed on GH200;
 both original/fast attention fixtures passed again against the scalar CPU
 reference. Reproduction commands appear in Section~\ref{sec:reproduction}.
 
+\subsection{Concurrency checks}
+Table~\ref{tab:checks} lists each tool, machine, input, and result. The GTX
+1650 Ti also had no errors with the three GPU tools.
 \begin{table}[h]
-\caption{Concurrency checks. Counts describe exercised cases, not all possible inputs.}
+\caption{Concurrency checks. They cover the listed inputs, not every input.}
+\label{tab:checks}
 \footnotesize
-\begin{tabular}{@{}p{.25\columnwidth}p{0.70\columnwidth}@{}}
-\toprule Tool / machine & Input and recorded result \\
+\begin{tabular}{@{}p{.21\columnwidth}p{.17\columnwidth}p{.35\columnwidth}p{.15\columnwidth}@{}}
+\toprule Tool & Machine & Input & Result \\
 \midrule
-ThreadSanitizer / MSI Linux CPU & Queue/scheduler contracts, five repeats: no races. Ubuntu CI now repeats the same target five times. \\
-Memcheck / Vista GH200 & Full-engine contracts (job 1176902) and Nov.~30 cache reuse/graphs: zero errors. \\
-Racecheck + synccheck / GH200 & All kernel variants in job 1176902; Nov.~30 six-case fusion and four-case stale-tail tests: zero errors/warnings. \\
+ThreadSanitizer & MSI laptop (Linux CPU); Ubuntu CI & Queue and scheduler tests, five runs & No races \\
+memcheck & Vista GH200 & Engine contracts and every kernel once (job 1176902); Nov.~30 cache reuse and graph tests & 0 errors \\
+racecheck & Vista GH200 & Every kernel once (job 1176902); six fusion and four stale-tail cases & 0 errors, 0 warnings \\
+synccheck & Vista GH200 & Same inputs as racecheck & 0 errors \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Cache experiment.} The separate cache branch's fusion fixture requires byte-identical
-QKV (including row padding), every cache element and attention outputs across
-six cases. The stale-tail test compares a clean cache with finite stale
-contents for four attention/fusion combinations, with packed prefill and
-three reordered appends. A negative control verifies old tails remain present.
-Model-backed tests reuse a slot containing 513 consumed tokens for a four-token
-prompt beside a live request, then test graph capture/replay and fusion
-switching. All pass on GH200; the model tests log eight accepted near ties,
-including with fusion disabled. Model-backed memcheck reports zero errors.
+\paragraph{Cache experiment.} On the GH200, the fusion kernel's outputs are
+byte-identical to the separate kernels' in six cases, and its model-backed
+cache-reuse and graph tests pass with eight accepted near ties, four of them
+with fusion off. Appendix~\ref{app:fusion} lists the checks.
 
-\paragraph{Known limitation.} Exact full-model token equivalence across all
-continuous benchmark repeats is not established. At 16 slots, request~47
-differs at its fifth output token in one fused run. Its prefill group differs
-between those runs; the numerical cause remains unresolved. The failed run remains in the evidence. By comparison, the fixed-policy
-control uses identical prefill groups and produces identical tokens in all
-ten runs.
+\subsection{Known defects and limitations}
+\label{sec:limits}
+\textbf{Output tokens can change between identical runs on the GH200.} In the
+November~28 suite (job 1177672, three runs per configuration), 5 of the 15
+configurations in Table~\ref{tab:ladder} produced two different outputs:
+\texttt{+batched-prefill}, \texttt{+cuda-graphs}, \texttt{custom-gemm},
+\texttt{custom-fused-output}, and \texttt{serial-optimized}. The three
+headline \texttt{preset-optimized} runs matched each other.
+
+In \texttt{serial-optimized}, one run differed from the other two on 17 of 64
+requests and was faster (759 against 718 tokens/s). All three made the same
+64 one-request prefill calls, so grouping cannot explain it. That mode times
+cuBLASLt algorithms in each process, so a different choice is one possible
+cause, but we did not record the choices. This run predates the cache-fusion
+kernel, so fusion is not needed to trigger the variation.
+
+The cache experiment showed it too. With the cuBLASLt preset and one slot,
+one of three fused runs differed on 15 of 64 requests and was also faster
+(764 against about 722 tokens/s). With cuBLAS projections and 16 slots, one
+of two fused runs differed on request~47 and made 49 prefill calls instead of
+50. That run did not use cuBLASLt, so its tuning cannot explain every case.
+The ten fixed-batch control runs matched. The cause or causes are unresolved.
+
+\textbf{Not tested:} more than 16 active requests or more than 2,048 tokens
+per request; the fusion kernel on the GTX 1650 Ti, in the 16-mode matrix, or
+against Hugging Face and FP32; and racecheck or synccheck on the full model.
+The 72-step study did not test the cuBLASLt preset.

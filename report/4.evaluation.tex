@@ -32,12 +32,13 @@ request at a time with the optimized engine (5.7\%).
 \begin{tabular}{@{}p{.27\columnwidth}p{0.68\columnwidth}@{}}
 \toprule Item & Value \\
 \midrule
-Machine & Vista Grace CPU + NVIDIA GH200 120GB; main job 1177672, node c642-021. Cache follow-up: job 1182854, c642-001. \\
-Build & C++20, GCC 13.2, CUDA 12.5, Release, sm\_90, line info. No explicit CPU affinity/pinning in the application. \\
-Model / input & BF16 Llama 3.2 1B Instruct, pinned revision in Section~\ref{sec:reproduction}; 64 requests, seed 37, 7,229 prompt and 5,571 output tokens, EOS ignored. \\
-Main repetitions & Ladder: three fresh-process runs/configuration, median. Slot/context/load sweeps: one run/point. Loading/warmup excluded; request time includes queueing, transfers, GPU work and output handling. \\
-Cache experiment & Four model-free processes, 31 paired event samples/case after three warmups; five paired full-model runs/control. Same input, backend and policy within a pair. \\
-Kernel timer & CUDA-event intervals on resident data. Allocation, host transfers, CPU reference and input reset excluded. Sanitizer timings excluded from performance claims. \\
+Machine and node type & TACC Vista \path{gh-dev}; job 1177672 on node c642-021. Cache experiment: job 1182854 on c642-001. \\
+CPU; GPU & NVIDIA Grace; NVIDIA GH200 120GB. \\
+Compiler, CUDA, flags & GCC 13.2, CUDA 12.5.82, C++20, CMake Release defaults, \texttt{sm\_90}, \texttt{-lineinfo}. \\
+Input sizes & Llama 3.2 1B Instruct in BF16 (revision in Section~\ref{sec:reproduction}); 64 requests, seed 37, 7,229 prompt and 5,571 output tokens, EOS ignored. Other sweeps state their inputs. \\
+Runs; statistic & Ladder: three new processes, median. Slot, context, and load sweeps: one run per point. Cache experiment: four component processes with 31 paired samples per case; five paired full-model runs per completed control. \\
+Timer includes & End to end: queueing, transfers, GPU work, and output handling; not model loading or warm-up. Kernel timers: CUDA events on data already on the GPU; not allocation, host transfers, or input reset. \\
+Thread placement & The program does not pin threads or set CPU affinity. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -88,7 +89,7 @@ custom decode GEMM, whose step grows with its rows (13.7\,ms at one row,
 18.7\,ms in fixed batching's steps, 29.2\,ms in continuous batching's), and
 continuous batching gained only \msischedOptThroughput$\times$ (p95
 \msischedOptLatency$\times$); with the original kernels it gained
-\msischedNaiveThroughput$\times$. The benefit of the scheduler depends on how
+\msischedNaiveThroughput$\times$ (Appendix~\ref{app:devices}). The benefit of the scheduler depends on how
 step cost grows with batch size, which depends on the GPU and the kernels.
 
 \paragraph{Engine.} The attention kernel was the largest single step: decode
@@ -106,25 +107,6 @@ selects kernels by compute capability. A first version of cuBLASLt tuning
 timed eight algorithms for every new prompt length, which doubled prefill
 time; tuning now covers only decode shapes, which recur every step.
 
-\begin{table}
-\caption{Best configuration on each GPU for the same workload. The GH200
-and laptop runs use the source revisions recorded in their evidence.}
-\label{tab:devices}
-\small
-\begin{tabular}{lrr}
-\toprule
- & GH200 & GTX 1650 Ti \\
-\midrule
-Serial, original engine (tok/s) & \serialTokens & \msiserialTokens \\
-Best configuration (tok/s) & \bestTokens & \msibestTokens \\
-Speedup & \ladderSpeedup$\times$ & \msiladderSpeedup$\times$ \\
-Projections & cuBLASLt & custom GEMM \\
-Continuous/fixed throughput & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ \\
-Continuous/fixed p95 latency & \schedOptLatency$\times$ & \msischedOptLatency$\times$ \\
-\bottomrule
-\end{tabular}
-\end{table}
-
 \begin{figure}[t]
 \centering\includegraphics[width=\columnwidth]{figures/batch-scaling.pdf}
 \caption{Approved scaling substitution: GPU slot count, GH200, optimized engine,
@@ -136,6 +118,7 @@ Figure~\ref{fig:batchscaling} shows continuous batching approaching linear
 slot scaling while fixed groups lose capacity to early completions.
 
 \subsection{Analysis}
+\label{sec:analysis}
 
 
 \begin{table}
@@ -217,15 +200,23 @@ from 7.0 to 16.9\,ms, while the new kernel's stayed at 1.5--1.7\,ms
 
 
 \begin{figure}[t]
-\centering\includegraphics[width=\columnwidth]{figures/context-scaling.pdf}
-\caption{Problem-size sweep on GH200: 16 requests, 512 generated tokens each,
-one run per point, CUDA-event mean per decode step. Only attention changes;
-prompt plus output budgets are 576/768/1,024 tokens; the last generated token
-is not yet cached. Source: job 1177672 context sweep.}
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth, height=4.4cm, xlabel={Prompt + output tokens per request},
+  ylabel={Run time (s)}, xtick={576,768,1024}, ymin=0, grid=major, grid style={gray!25},
+  legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west}]
+\addplot[black!60, dashed, mark=square*] table[x=tokens, y=original, col sep=comma] {generated/context-runtime.csv};
+\addplot[black, mark=*] table[x=tokens, y=fast, col sep=comma] {generated/context-runtime.csv};
+\legend{original attention, fast attention}
+\end{axis}
+\end{tikzpicture}
+\caption{Run time against input size on the Vista GH200: 16 requests, 512
+output tokens each, one run per point (job 1177672). Only the attention
+kernel changes. Both versions run on the GPU.}
 \label{fig:contextscaling}
 \end{figure}
-Figure~\ref{fig:contextscaling} shows the original attention cost growing
-with context, while optimized attention keeps full decode-step time nearly flat.
+In Figure~\ref{fig:contextscaling}, run time rises from 3.62 to 9.04\,s with
+the original kernel but only from 0.77 to 0.95\,s with the fast one. The fast
+kernel wins at every size tested.
 
 \begin{figure}[t]
 \centering\includegraphics[width=\columnwidth]{figures/phase-accounting.pdf}
@@ -256,7 +247,18 @@ GPU execution. The input reader can overlap, but its exclusive CPU work and
 overlap fraction were not instrumented. We do not add overlapping CPU/GPU
 activity durations to infer wall time.
 
-\subsection{Attention optimization}
+\paragraph{End to end.} In the median headline run (three runs, GH200,
+64 requests), the GPU forward spans cover 99\% of the 0.752\,s, but they
+include copies and launch gaps, so we cannot say how much is useful
+arithmetic. Decode takes 632\,ms, prefill 112\,ms, and executor overhead
+5\,ms. Running twice as fast means finishing in 376\,ms. Removing all prefill
+and overhead would give only 1.2$\times$. With those unchanged, decode would
+have to fall to 259\,ms, or 2.4$\times$ faster. In the profile with graphs
+off, projections are 55\% of decode, so speeding them up alone could give at
+most 2.2$\times$. The next factor of two therefore needs faster projections
+and at least one other part to improve.
+
+\subsection{One optimization, start to finish}
 Attention was the main measured bottleneck: 7.20 of 9.3 ms per original
 instrumented decode step. Nsight Compute showed low active-warps and SM
 throughput with serialized context traversal. Grouping four query heads per
@@ -267,40 +269,14 @@ The follow-up profile identifies projections at 55\% and attention at 16\%
 of decode GPU time: the bottleneck moved. Those operation timings disable
 graph replay and should not be equated with the 1.5 ms graphed headline step.
 
-\paragraph{Cache fusion.}
-RoPE and KV append still used separate launches. Tu's experimental fused kernel
-stores the same rounded rotated K directly to the cache while retaining
-Q/K outputs and copying V. Four GH200 runs compare six shapes with 31 paired
-samples each (three warmups, alternating AB/BA). At 16 decode rows/factor 8,
-the first run falls from 6.016 to 4.544 microseconds/layer; the median
-speedup across four runs is 1.358$\times$. Figure~\ref{fig:cachefusion} shows
-the full range. Component outputs are byte-identical and the focused checks
-and sanitizers pass.
-
-\begin{figure}[t]
-\centering\includegraphics[width=\columnwidth]{figures/cache-fusion.pdf}
-\caption{RoPE/KV-store fusion on GH200, one layer. Bar: median of four
-per-process latency ratios; whiskers: min--max. D labels decode rows, P labels
-packed prompt tokens; f is RoPE factor. Each process has 31 samples/variant.}
-\label{fig:cachefusion}
-\end{figure}
-
-In the five-pair fixed 16-slot control, 64 requests produce the same 5,571
-tokens with cuBLAS fused projections and CUDA graphs. Throughput changes
-from 3,897.59 [3,896.85--3,900.56] to 3,918.50 [3,915.98--3,920.21] tokens/s
-(median [range]), or 0.54\%. p95 latency changes from 1,342.34 to
-1,335.18 ms. Exact tokens and prefill groups match across all ten runs.
-The component gain affects a small fraction of inference; projections and
-other layers still dominate. We have no new Nsight profile establishing a
-bottleneck shift for this small extension.
-
-Continuous controls with the same projection backend complete five pairs at
-one and four slots, with throughput ratios 1.0048 and 0.9884 respectively.
-The four-slot ranges overlap. The 16-slot run fails exact tokens for one
-request and uses different prefill groups (50 versus 49). The original
-cuBLASLt-preset experiment also fails token equality. Neither experiment establishes a consistent continuous-batching gain from
-fusion. The experimental branch therefore keeps this option disabled in its
-optimized preset, and the kernel changes remain separate from main.
+\paragraph{Cache fusion.} Tu's experimental kernel combines RoPE with the
+KV-cache write. On the GH200 it is 1.14--1.38$\times$ faster than the two
+separate kernels (six shapes, four runs), but it raises full-model
+fixed-batch throughput by only 0.54\% (16 slots, 64 requests, five pairs),
+and shows no consistent gain with continuous batching. It handles only a
+small part of each step. It is off by default and not on main.
+Appendix~\ref{app:fusion} gives the measurements, and
+Section~\ref{sec:limits} the token mismatches.
 
 \paragraph{Remaining limits.}
 

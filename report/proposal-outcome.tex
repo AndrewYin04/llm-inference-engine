@@ -1,8 +1,7 @@
 \section{Against the proposal}
 \label{sec:proposal}
-Against the proposal criterion quoted in Section~\ref{sec:summary}, the
-scheduler meets its capacity and performance goals while numerical agreement
-remains incomplete.
+\subsection{Success criterion}
+\begin{quote}\small\input{generated/proposal-criterion}\end{quote}
 Capacity and scheduling performance are \textbf{met} on the main GH200
 workload: 16 slots, 1.80$\times$ throughput and 0.56$\times$ p95 latency for
 continuous over fixed batching (64 requests, 5,571 output tokens, three-run
@@ -12,11 +11,15 @@ the original tolerance requirement. Further validation needs a tolerance
 chosen before testing, more prompt lengths, and an explanation of the
 divergent runs.
 
+\subsection{Risks}
+Table~\ref{tab:risks} covers every risk in the proposal and one we did not
+expect.
 \begin{table*}[t]
-\caption{Proposal risks, retaining the proposal's wording, plus an unanticipated risk.}
+\caption{Risks from the proposal, then one we did not anticipate.}
+\label{tab:risks}
 \footnotesize
 \begin{tabular}{@{}p{.31\textwidth}p{.09\textwidth}p{0.55\textwidth}@{}}
-\toprule Risk from the proposal & Happened? & Observation and response \\
+\toprule Risk (from the proposal) & Did it happen? & What we noticed, and what we did \\
 \midrule
 Numerical differences cause incorrect output. & Partly & RoPE factor corrected; fixed BF16 logit checks fail on some prompts. Retained failures, teacher-forced near-tie checks and FP32 characterization. Continuous repeatability remains limited. \\
 Full-model integration leaves no time for performance work. & Partly & Integration and reference work took substantial effort, but the final suite includes kernel and full-engine measurements. Kept a small model and component fixtures. \\
@@ -28,7 +31,8 @@ Unanticipated: model access and run-to-run grouping & Yes & Hugging Face approva
 \end{tabular}
 \end{table*}
 
-\paragraph{Scope.} We delivered more than the reduced-scope fallback:
+\subsection{Scope}
+We delivered more than the reduced-scope fallback:
 real-model multi-request generation and continuous batching both run.
 We added graphs, batched prefill, and per-GPU presets. The optional cache
 fusion remains an experiment on a separate branch. Paging and chunked

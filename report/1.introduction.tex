@@ -1,30 +1,30 @@
 \section{Summary}
 \label{sec:summary}
-We built a C++/CUDA inference engine to study how request scheduling affects
-GPU throughput and response time. It runs the unchanged BF16 Llama~3.2~1B
-Instruct model and compares fixed groups with continuous batching, which
-refills a slot when its request finishes. Both policies use the same engine
-and accept requests with specified arrival times. An offline browser demo
-replays the recorded runs.
+We built a program that answers many AI text-generation requests at once on
+one GPU, and gives each finished request's place to a waiting one immediately
+instead of making it wait for a whole group to finish.
 
-Our proposal set the following success criterion.
+A person can give the program a file of prompts with arrival times, have a
+small language model (Llama~3.2~1B) answer up to 16 at a time, choose either
+way of sharing the GPU, and get the answers with a report of the speed and
+each request's waiting time. A browser demo replays recorded runs.
+
+Our proposal set this bar:
 \begin{quote}\small\input{generated/proposal-criterion}\end{quote}
-On a Vista NVIDIA GH200 120GB, 64 mixed-length requests on 16 slots generated
-5,571 output tokens. Continuous batching reached 7,404.1 tokens/s against
-4,103.2 for fixed batching, with p95 latency of 0.72 versus 1.27 seconds.
-These are medians of three runs from November~28. The capacity, throughput
-and latency criteria are \textbf{met}. Numerical agreement is \textbf{partly
-met}. The original engine and the tested custom-GEMM configuration match all
-72 teacher-forced greedy tokens against FP32, but some steps fail the fixed
-logit tolerance against Hugging Face BF16. Section~\ref{sec:precision}
-explains the tested configurations and the later FP32 comparison.
+We measured it on one Vista GH200 node with 64 requests of mixed length that
+produced 5,571 tokens (word pieces), using the median of three runs. With 16
+requests active, immediate replacement produced 7,404 tokens per second
+against 4,103 for fixed groups, 1.80 times as many; 95 of every 100 requests
+finished within 0.72 seconds against 1.27. The 16-request, speed, and
+response-time targets are \textbf{met}. Matching a standard library is
+\textbf{partly met}: in 72 test steps our two tested versions always chose
+the same token as a high-precision reference, but some of their scores fell
+outside the tolerance we had set. Overall, the criterion is
+\textbf{partly met}.
 
-Continuous batching helped most on the GH200 because filling more rows added
-little to the cost of a decode step. It produced the same number of tokens
-in fewer steps. Faster attention then moved the main bottleneck to matrix
-projections. A separate November~30 cache-fusion experiment improved its
-component latency by 1.14--1.38$\times$ across tested shapes and runs, but
-improved full-model fixed-batch throughput by only 0.54\%. Continuous-run
-token variation remains unresolved, and that experimental code remains on
-its feature branch. The small whole-engine gain shows why a faster kernel
-still needs an end-to-end comparison.
+The GH200 determined this result: a decode step takes 1.37\,ms for one
+request and 1.50\,ms at continuous batching's average of 13, because most of
+the step is reading the same weights. Continuous batching needs 420 steps
+where fixed batching needs 872. Of its 0.752\,s run, 84\% is decode, 15\% is
+prefill, and under 1\% is CPU overhead, so further speedup has to come mainly
+from the matrix projections (Section~\ref{sec:analysis}).

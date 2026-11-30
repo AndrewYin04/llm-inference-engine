@@ -83,6 +83,11 @@ def main():
                       [[r["load"], r["tokens_per_second"], r["p50_latency_s"], r["p95_latency_s"], r["p95_ttft_s"]]
                        for r in tables["load"] if r["policy"] == policy])
     if "context" in tables:
+        runtime = {}
+        for r in tables["context"]:
+            runtime.setdefault(r["final_context"], {})[r["attention"]] = r["elapsed_s"]
+        write_csv(out / f"{args.prefix}context-runtime.csv", ["tokens", "original", "fast"],
+                  [[tokens, t["naive"], t["fast"]] for tokens, t in sorted(runtime.items())])
         tabular(out / f"{args.prefix}context.tex", ["Prompt", "Final context", "Attention", "ms/step", "Tok/s"],
                 [[r["prompt_tokens"], r["final_context"], r["attention"], f"{r['decode_gpu_ms_per_step']:.1f}",
                   f"{r['tokens_per_second']:.1f}"] for r in tables["context"]], "rrlrr")
