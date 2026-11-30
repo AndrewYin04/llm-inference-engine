@@ -13,18 +13,22 @@ The [Inference Observatory](demo/README.md) replays the measured GH200 fixed and
 ## Record live answers
 
 `python/terminal_demo.py` opens four tmux panes with different prompts and runs
-one shared engine. Each pane shows its completed answer, queue time, time to
-first token, and completion time. Two active slots leave requests waiting so
+one shared engine. Each pane shows tokens as they are generated and scrolls
+to keep the newest text visible. When a request finishes, it shows queue time,
+time to first token, and completion time. Two active slots leave requests waiting so
 the difference between fixed and continuous admission is visible.
 
 Run inside a Vista GPU allocation after loading the modules and activating
 the Python environment described in the [Vista runbook](docs/vista-runbook.md).
-The engine must be built and the model available locally. Start tmux from the
+The model and tmux must be available locally. Rebuild the engine after pulling
+this branch so the executable supports `--stream`. Start tmux from the
 compute node, since a session on the login node does not move with an allocation.
 
 ```sh
-python python/terminal_demo.py --model "$MODEL_DIR" --policy fixed --out results/video-fixed
-python python/terminal_demo.py --model "$MODEL_DIR" --policy continuous --out results/video-continuous
+cmake -S . -B build-demo -DBUILD_GPU=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=90
+cmake --build build-demo --target inference --parallel 8
+python python/terminal_demo.py --model "$MODEL_DIR" --engine build-demo/inference --policy fixed --out results/video-fixed
+python python/terminal_demo.py --model "$MODEL_DIR" --engine build-demo/inference --policy continuous --out results/video-continuous
 ```
 
 Start screen recording on your computer, then press Enter in the top-left pane.
@@ -34,20 +38,24 @@ Use a fresh output directory for each run.
 To stop an unfinished run, detach with Ctrl-b then d and press Ctrl-C in the
 original terminal. Ctrl-C inside a pane stops only that viewer.
 
-Both commands use the same four prompts, two slots, the baseline engine, and
-warmup. Use `--preset optimized` on both to compare the faster engine, or
-`--prompts prompts.json` to supply four records in the existing prompt format.
+Both commands use the same four prompts, two slots, the baseline engine,
+warmup, and a 512-token output limit for every prompt. `--max-new-tokens N`
+changes that common limit. Use `--preset optimized` on both to compare the
+faster engine, or `--prompts prompts.json` to supply four `id` and `prompt`
+records. The common limit also overrides any limits in that file.
 `--batch-size` accepts 1–4; four slots admit all four requests immediately and
 do not demonstrate refilling. EOS remains enabled, so output lengths and
 completion order depend on the answers.
 
-Answers appear when requests finish; this is not token-by-token streaming.
+The demo reads real token events from `tokens.jsonl`; updates may show several
+tokens together between screen refreshes. Each `answer-<id>.json` contains
+the growing text and is replaced with the full answer and timings at completion.
+The final engine output, summary, and log are retained alongside it.
+
 Displayed times come from the engine and exclude model loading and warmup.
-They do not include the delay for decoding text or updating a pane. Long answers
-are shortened to fit the pane; the full text and timings are saved in
-`answer-<id>.json`, alongside the raw engine output, summary, and log. tmux
-arranges the terminals; it does not create the video file. This four-request
-demonstration is separate from the repeated performance benchmarks.
+Streaming adds file I/O to the run, so omit the engine's optional `--stream`
+flag for normal benchmarks. The demo always enables it. tmux arranges the
+terminals; screen recording on your computer produces the video file.
 
 ## Current implementation status
 

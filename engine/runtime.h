@@ -79,7 +79,8 @@ struct SchedulerStats
 const char* policy_name(Policy policy);
 void validate_request(const Request& request);
 SchedulerStats run_scheduler(Executor& executor, BoundedQueue<Request>& requests, const SchedulerOptions& options,
-                             const std::function<void(const Result&)>& on_result);
+                             const std::function<void(const Result&)>& on_result,
+                             const std::function<void(RequestId, int)>& on_token = {});
 void run_fixed_batches(Executor& executor, BoundedQueue<Request>& requests, int batch_size,
                        const std::function<void(const Result&)>& on_result);
 

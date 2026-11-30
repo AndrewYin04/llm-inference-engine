@@ -28,8 +28,9 @@ class Scheduler
 {
 public:
     Scheduler(Executor& executor, BoundedQueue<Request>& requests, const SchedulerOptions& options,
-              const std::function<void(const Result&)>& on_result)
-        : executor(executor), requests(requests), options(options), on_result(on_result),
+              const std::function<void(const Result&)>& on_result,
+              const std::function<void(RequestId, int)>& on_token)
+        : executor(executor), requests(requests), options(options), on_result(on_result), on_token(on_token),
           start(options.start.value_or(Clock::now()))
     {
         if (options.max_active < 1 || options.max_active > max_requests)
@@ -71,6 +72,7 @@ private:
     BoundedQueue<Request>& requests;
     const SchedulerOptions& options;
     const std::function<void(const Result&)>& on_result;
+    const std::function<void(RequestId, int)>& on_token;
     const Clock::time_point start;
     std::vector<Active> active;
     std::unordered_set<RequestId> seen;
@@ -209,6 +211,8 @@ private:
         auto& result = entry.result;
         result.output_tokens.push_back(token);
         entry.last_token = token;
+        if (on_token)
+            on_token(result.id, token);
         const auto& eos = executor.eos_tokens();
         const bool is_eos = !options.ignore_eos && std::find(eos.begin(), eos.end(), token) != eos.end();
         if (!is_eos && result.output_tokens.size() < static_cast<std::size_t>(entry.request.max_new_tokens))
@@ -251,10 +255,11 @@ void validate_request(const Request& request)
 }
 
 SchedulerStats run_scheduler(Executor& executor, BoundedQueue<Request>& requests, const SchedulerOptions& options,
-                             const std::function<void(const Result&)>& on_result)
+                             const std::function<void(const Result&)>& on_result,
+                             const std::function<void(RequestId, int)>& on_token)
 {
     try {
-        return Scheduler(executor, requests, options, on_result).run();
+        return Scheduler(executor, requests, options, on_result, on_token).run();
     } catch (...) {
         requests.close();
         throw;

@@ -21,6 +21,7 @@ namespace {
 
 constexpr const char* usage =
     "inference --model DIR --input requests.json --output results.jsonl [--summary summary.json]\n"
+    "          [--stream tokens.jsonl]\n"
     "  scheduling: [--policy fixed|continuous] [--batch-size 1-16] [--batch-timeout-ms MS]\n"
     "              [--prefill serial|batched] [--ignore-eos] [--warmup]\n"
     "  engine:     [--attention naive|fast] [--fused-norm] [--gemm separate|fused|lt|custom]\n"
@@ -104,7 +105,7 @@ int main(int argc, char** argv)
     try {
         const std::set<std::string> valued = {"--model",     "--input",  "--output", "--batch-size", "--summary",
                                               "--policy",    "--batch-timeout-ms",  "--prefill",   "--attention",
-                                              "--gemm",      "--output-mode",       "--preset"};
+                                              "--gemm",      "--output-mode",       "--preset", "--stream"};
         const std::set<std::string> flags = {"--ignore-eos", "--warmup", "--cuda-graphs", "--fused-norm", "--op-timing"};
         std::map<std::string, std::string> args;
         for (int i = 1; i < argc; ++i) {
@@ -190,6 +191,14 @@ int main(int argc, char** argv)
             throw std::invalid_argument("input, output, and summary must be different files");
         if (std::filesystem::exists(output_path) || std::filesystem::exists(summary_path))
             throw std::invalid_argument("output already exists; choose new output and summary paths");
+        std::filesystem::path stream_path;
+        if (args.contains("--stream")) {
+            stream_path = std::filesystem::absolute(args.at("--stream")).lexically_normal();
+            if (stream_path == input_path || stream_path == output_path || stream_path == summary_path)
+                throw std::invalid_argument("stream must use a separate output path");
+            if (std::filesystem::exists(stream_path))
+                throw std::invalid_argument("stream output already exists; choose a new path");
+        }
 
         const auto load_start = Clock::now();
         Engine engine(args.at("--model"), engine_options);
@@ -205,12 +214,28 @@ int main(int argc, char** argv)
         std::ofstream summary_file(summary_path);
         if (!output || !summary_file)
             throw std::runtime_error("cannot open output or summary file");
+        std::ofstream token_stream;
+        if (!stream_path.empty()) {
+            token_stream.open(stream_path);
+            if (!token_stream)
+                throw std::runtime_error("cannot open token stream");
+        }
 
         std::vector<double> totals, ttfts, queues;
         BoundedQueue<Request> requests(max_requests);
         std::exception_ptr input_error;
         const auto run_start = Clock::now();
         options.start = run_start;
+        std::function<void(RequestId, int)> on_token;
+        if (token_stream.is_open()) {
+            on_token = [&](RequestId id, int token) {
+                const json event = {{"id", id}, {"token", token}, {"at_ms", milliseconds_since(run_start)}};
+                token_stream << event.dump() << '\n';
+                token_stream.flush();
+                if (!token_stream)
+                    throw std::runtime_error("cannot write token stream");
+            };
+        }
         // Client thread: converts records and submits each one at its arrival time.
         std::jthread reader([&] {
             try {
@@ -267,7 +292,7 @@ int main(int argc, char** argv)
                 totals.push_back(result.total_ms);
                 ttfts.push_back(result.ttft_ms);
                 queues.push_back(result.queue_ms);
-            });
+            }, on_token);
         } catch (...) {
             requests.close();
             reader.join();

@@ -20,6 +20,7 @@ public:
     std::map<RequestId, std::vector<int>> scripts;
     std::map<RequestId, std::size_t> active;
     std::map<RequestId, std::size_t> active_at_admission;
+    std::map<RequestId, std::size_t> release_calls;
     std::vector<std::size_t> decode_sizes;
     std::size_t max_active_seen = 0;
     std::vector<std::size_t> prefill_batches;  // prompts per prefill_batch call
@@ -60,6 +61,7 @@ public:
 
     void release(RequestId id) override
     {
+        ++release_calls[id];
         require(active.erase(id) == 1, "request must be released exactly once");
     }
 
@@ -271,6 +273,79 @@ void result_callback_failure_cleanup()
     }
 }
 
+void streamed_tokens_match_results()
+{
+    for (auto policy : {Policy::fixed, Policy::continuous}) {
+        FakeExecutor executor;
+        executor.scripts = {{1, {11, 12}}, {2, {21, 128009}}, {3, {128001}}, {4, {41, 42}}};
+        const std::vector<Request> input = {{1, {7}, 2}, {2, {7}, 5}, {3, {7}, 5}, {4, {7}, 2}};
+        BoundedQueue<Request> requests(input.size());
+        for (const auto& request : input)
+            require(requests.push(request), "queue rejected a request");
+        requests.close();
+        SchedulerOptions options;
+        options.policy = policy;
+        options.max_active = 2;
+        options.batched_prefill = true;
+        std::map<RequestId, std::vector<int>> streamed;
+        std::map<RequestId, Result> completed;
+        bool received_partial = false;
+        run_scheduler(executor, requests, options, [&](const Result& result) {
+            require(streamed.at(result.id) == result.output_tokens, "all tokens must arrive before completion");
+            require(!completed.contains(result.id), "request completed more than once");
+            completed[result.id] = result;
+        }, [&](RequestId id, int token) {
+            require(!completed.contains(id), "token arrived after completion");
+            streamed[id].push_back(token);
+            if (id == 1 && streamed[id].size() == 1)
+                received_partial = true;
+        });
+        require(received_partial, "a request must stream before reaching its token limit");
+        require(streamed == executor.scripts && completed.size() == input.size(),
+                "stream must include prefill, decode, and EOS tokens in order");
+        require(completed.at(1).finish_reason == "length" && completed.at(2).finish_reason == "eos" &&
+                    completed.at(3).finish_reason == "eos", "streaming changed stop conditions");
+        FakeExecutor baseline;
+        baseline.scripts = executor.scripts;
+        for (const auto& result : run(baseline, input, options))
+            require(result.output_tokens == completed.at(result.id).output_tokens &&
+                        result.finish_reason == completed.at(result.id).finish_reason,
+                    "streaming changed completed outputs");
+    }
+}
+
+void token_callback_failure_cleanup()
+{
+    struct CallbackFailure {};
+    for (auto policy : {Policy::fixed, Policy::continuous}) {
+        for (int failed_token : {11, 12}) {
+            FakeExecutor executor;
+            executor.scripts = {{1, {11, 12, 13}}, {2, {21, 22, 23}}};
+            BoundedQueue<Request> requests(2);
+            requests.push({1, {7}, 3});
+            requests.push({2, {7}, 3});
+            SchedulerOptions options;
+            options.policy = policy;
+            options.max_active = 2;
+            options.batched_prefill = true;
+            bool failed = false;
+            try {
+                run_scheduler(executor, requests, options, [](const Result&) {
+                    require(false, "a failed token callback must stop before completion");
+                }, [&](RequestId, int token) {
+                    if (token == failed_token)
+                        throw CallbackFailure{};
+                });
+            } catch (const CallbackFailure&) {
+                failed = true;
+            }
+            require(failed && requests.drained(), "token callback failure must propagate and close input");
+            require(executor.active.empty() && executor.release_calls == std::map<RequestId, std::size_t>{{1, 1}, {2, 1}},
+                    "token callback failure must release every admitted request exactly once");
+        }
+    }
+}
+
 void continuous_waits_for_late_requests()
 {
     // Request 9 arrives after the scheduler has emptied the queue once.
@@ -364,6 +439,8 @@ int main()
         ignore_eos_runs_to_length();
         continuous_failure_cleanup();
         result_callback_failure_cleanup();
+        streamed_tokens_match_results();
+        token_callback_failure_cleanup();
         continuous_waits_for_late_requests();
         fixed_timeout_starts_partial_group();
         queue_operations();

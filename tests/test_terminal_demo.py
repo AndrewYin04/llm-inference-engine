@@ -21,7 +21,9 @@ class TerminalDemoTests(unittest.TestCase):
         self.model = self.root / "model"
         self.model.mkdir()
         self.calls = self.root / "calls.jsonl"
-        self.env = dict(os.environ, PYTHONPATH=str(self.root), DEMO_TEST_CALLS=str(self.calls))
+        self.release = self.root / "continue"
+        self.env = dict(os.environ, PYTHONPATH=str(self.root), DEMO_TEST_CALLS=str(self.calls),
+                        DEMO_TEST_RELEASE=str(self.release))
         (self.root / "transformers.py").write_text(
             "class AutoTokenizer:\n"
             "    @classmethod\n"
@@ -39,10 +41,27 @@ with open(os.environ['DEMO_TEST_CALLS'], 'a') as calls:
     calls.write(json.dumps(args) + '\\n')
 requests = json.loads(Path(value('--input')).read_text())
 output = Path(value('--output'))
-with output.open('w') as stream:
+with output.open('w') as stream, Path(value('--stream')).open('w') as tokens:
     for index, request in enumerate(requests):
         request_id = request['id']
-        row = dict(id=request_id, output_tokens=list(map(ord, 'answer ' + str(request_id))),
+        answer = 'answer ' + str(request_id)
+        if os.environ.get('DEMO_TEST_LONG'):
+            answer = ''.join('Line %02d\\n' % n for n in range(40)) + 'End of answer'
+        output_tokens = list(map(ord, answer))
+        for position, token in enumerate(output_tokens):
+            event = json.dumps(dict(id=request_id, token=token, at_ms=request_id + position + 5)) + '\\n'
+            tokens.write(event[:len(event)//2]); tokens.flush()
+            if position == 0: time.sleep(0.02)
+            tokens.write(event[len(event)//2:]); tokens.flush()
+            if index == 1 and position == 3 and os.environ.get('DEMO_TEST_FAIL'): sys.exit(3)
+            hold = os.environ.get('DEMO_TEST_HOLD')
+            hold_at = len(output_tokens) if hold == 'tail' else 6
+            if index == 0 and hold and position + 1 == hold_at:
+                deadline = time.monotonic() + 10
+                while not Path(os.environ['DEMO_TEST_RELEASE']).exists():
+                    if time.monotonic() > deadline: sys.exit(4)
+                    time.sleep(0.02)
+        row = dict(id=request_id, output_tokens=output_tokens,
                    finish_reason='eos', arrival_ms=0, admitted_at_ms=request_id,
                    finished_at_ms=100 + request_id, queue_ms=request_id,
                    prefill_ms=5, decode_ms=95, ttft_ms=request_id + 5, total_ms=100 + request_id)
@@ -50,7 +69,6 @@ with output.open('w') as stream:
         stream.write(line[:len(line)//2]); stream.flush(); time.sleep(0.02)
         stream.write(line[len(line)//2:]); stream.flush()
         time.sleep(0.6 if index == 0 else 0.05)
-        if os.environ.get('DEMO_TEST_FAIL'): sys.exit(3)
 Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed', 'requests': 4}))
 """)
         self.engine.chmod(0o755)
@@ -74,8 +92,8 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
             time.sleep(0.03)
         self.fail("demo did not reach the expected state within 15 seconds")
 
-    def start(self, policy, output):
-        process = subprocess.Popen(self.command(policy, output), env=self.env,
+    def start(self, policy, output, extra=()):
+        process = subprocess.Popen(self.command(policy, output) + list(extra), env=self.env,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.addCleanup(self.stop, process)
         self.wait_for(lambda: (output / "config.json").exists() or process.poll() is not None)
@@ -94,6 +112,13 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         subprocess.run(["tmux", "-L", socket, "send-keys", "-t", panes()[0], "Enter"], check=True)
         return process
 
+    def rendered(self, output, index=0):
+        socket = json.loads((output / "config.json").read_text())["socket"]
+        panes = subprocess.check_output(
+            ["tmux", "-L", socket, "list-panes", "-F", "#{pane_id}"], text=True).splitlines()
+        return subprocess.check_output(
+            ["tmux", "-L", socket, "capture-pane", "-p", "-t", panes[index]], text=True)
+
     @staticmethod
     def stop(process):
         if process.poll() is None:
@@ -105,15 +130,26 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                 process.wait()
         process.stdout.close()
 
-    def test_both_policies_deliver_live_completed_answers_from_one_engine(self):
-        for policy in ("fixed", "continuous"):
+    def test_both_policies_stream_before_completion_with_a_common_limit(self):
+        self.env["DEMO_TEST_HOLD"] = "prefix"
+        for policy, limit, extra in (("fixed", 512, ()), ("continuous", 64, ("--max-new-tokens", "64"))):
             with self.subTest(policy=policy):
                 self.calls.unlink(missing_ok=True)
+                self.release.unlink(missing_ok=True)
                 output = self.root / policy
-                process = self.start(policy, output)
-                self.wait_for(lambda: (output / "answer-11.json").exists())
+                process = self.start(policy, output, extra)
+                partial_path = output / "answer-11.json"
+                self.wait_for(lambda: partial_path.exists() and json.loads(partial_path.read_text())["text"] == "answer")
                 self.assertIsNone(process.poll())
+                partial = json.loads(partial_path.read_text())
+                self.assertIsNone(partial["finish_reason"])
+                self.assertEqual(partial["text"], "answer")
+                self.assertEqual((output / "engine.jsonl").read_text(), "")
+                self.wait_for(lambda: "answer" in self.rendered(output))
                 self.assertFalse((output / "answer-44.json").exists())
+                requests = json.loads((output / "requests.json").read_text())
+                self.assertEqual([row["max_new_tokens"] for row in requests], [limit] * 4)
+                self.release.touch()
                 transcript, _ = process.communicate(timeout=15)
                 self.assertEqual(process.returncode, 0, transcript)
                 calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
@@ -121,22 +157,40 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                 for option, expected in (("--policy", policy), ("--batch-size", "2"), ("--preset", "baseline")):
                     self.assertEqual(calls[0][calls[0].index(option) + 1], expected)
                 self.assertIn("--warmup", calls[0])
+                events = [json.loads(line) for line in (output / "tokens.jsonl").read_text().splitlines()]
                 for request_id in (11, 22, 33, 44):
                     answer = json.loads((output / f"answer-{request_id}.json").read_text())
                     self.assertEqual(answer["text"], f"answer {request_id}")
+                    self.assertEqual(answer["output_tokens"],
+                                     [event["token"] for event in events if event["id"] == request_id])
                     self.assertEqual(answer["finished_at_ms"], 100 + request_id)
                     self.assertEqual(answer["queue_ms"], request_id)
                     self.assertEqual(answer["ttft_ms"], request_id + 5)
                 self.assertEqual(json.loads((output / "status.json").read_text())["status"], "completed")
-                socket = json.loads((output / "config.json").read_text())["socket"]
-                panes = subprocess.check_output(
-                    ["tmux", "-L", socket, "list-panes", "-F", "#{pane_id}"], text=True).splitlines()
-                for pane, request_id in zip(panes, (11, 22, 33, 44)):
-                    def rendered():
-                        return subprocess.check_output(
-                            ["tmux", "-L", socket, "capture-pane", "-p", "-t", pane], text=True)
-                    self.wait_for(lambda: f"answer {request_id}" in rendered())
-                    self.assertIn(f"Finished {100 + request_id:.1f} ms", rendered())
+                for index, request_id in enumerate((11, 22, 33, 44)):
+                    self.wait_for(lambda: f"answer {request_id}" in self.rendered(output, index))
+                    self.assertIn(f"Finished {100 + request_id:.1f} ms", self.rendered(output, index))
+
+    def test_long_answer_scrolls_while_generating_and_is_saved_in_full(self):
+        self.env.update(DEMO_TEST_LONG="1", DEMO_TEST_HOLD="tail")
+        output = self.root / "scroll"
+        process = self.start("continuous", output)
+        self.wait_for(lambda: "End of answer" in self.rendered(output))
+        screen = self.rendered(output)
+        self.assertIn("Prompt 11", screen)
+        self.assertIn("Request 11", screen)
+        self.assertNotIn("Line 00", screen)
+        partial = json.loads((output / "answer-11.json").read_text())
+        self.assertIsNone(partial["finish_reason"])
+        self.assertIn("Line 00", partial["text"])
+        self.assertIn("Line 39", partial["text"])
+        self.assertEqual((output / "engine.jsonl").read_text(), "")
+        self.release.touch()
+        transcript, _ = process.communicate(timeout=15)
+        self.assertEqual(process.returncode, 0, transcript)
+        answer = json.loads((output / "answer-11.json").read_text())
+        self.assertEqual(answer["text"], partial["text"])
+        self.assertEqual(answer["finish_reason"], "eos")
 
     def test_failed_engine_preserves_completed_answer_and_reports_failure(self):
         self.env["DEMO_TEST_FAIL"] = "1"
@@ -145,6 +199,9 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         process.communicate(timeout=15)
         self.assertNotEqual(process.returncode, 0)
         self.assertTrue((output / "answer-11.json").exists())
+        partial = json.loads((output / "answer-22.json").read_text())
+        self.assertIsNone(partial["finish_reason"])
+        self.assertEqual(partial["text"], "answ")
         self.assertFalse((output / "answer-44.json").exists())
         status = json.loads((output / "status.json").read_text())
         self.assertEqual(status["status"], "failed")

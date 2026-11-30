@@ -15,10 +15,10 @@ from tokenizer import prepare_requests
 
 
 PROMPTS = [
-    {"id": 1, "prompt": "Define a mutex in one short sentence.", "max_new_tokens": 24},
-    {"id": 2, "prompt": "Give ten practical tips for writing multithreaded C++ programs. Use a numbered list.", "max_new_tokens": 256},
-    {"id": 3, "prompt": "Name three benefits of continuous batching. Be brief.", "max_new_tokens": 64},
-    {"id": 4, "prompt": "Explain prefill and decode in two short paragraphs.", "max_new_tokens": 160},
+    {"id": 1, "prompt": "Define a mutex in one short sentence."},
+    {"id": 2, "prompt": "Give ten practical tips for writing multithreaded C++ programs. Use a numbered list."},
+    {"id": 3, "prompt": "Name three benefits of continuous batching. Be brief."},
+    {"id": 4, "prompt": "Explain prefill and decode in two short paragraphs."},
 ]
 
 
@@ -32,23 +32,28 @@ def display(config, request, result=None, message="Waiting for result"):
     size = shutil.get_terminal_size((80, 24))
     width = max(20, size.columns - 2)
     lines = [f"Request {request['id']} | {config['policy']} | {config['batch_size']} active slots", ""]
-    lines.extend(textwrap.wrap(request["prompt"], width))
+    lines.append(request["prompt"])
     lines.extend(["", message])
     if result is not None:
-        lines.extend([
-            f"Queue {result['queue_ms']:.1f} ms | First token {result['ttft_ms']:.1f} ms",
-            f"Finished {result['finished_at_ms']:.1f} ms after run start",
-            f"{len(result['output_tokens'])} output tokens | {result['finish_reason']}",
-            "", "Answer",
-        ])
+        if result["finish_reason"] is not None:
+            lines.extend([
+                f"Queue {result['queue_ms']:.1f} ms | First token {result['ttft_ms']:.1f} ms",
+                f"Finished {result['finished_at_ms']:.1f} ms after run start",
+            ])
+        lines.extend([f"{len(result['output_tokens'])} / {request['max_new_tokens']} tokens | "
+                      + (result["finish_reason"] or "streaming"), "", "Answer"])
+    lines = [part for line in lines for part in (textwrap.wrap(line, width) or [""])]
+    if result is not None:
         answer = []
         for paragraph in result["text"].splitlines():
             answer.extend(textwrap.wrap(paragraph, width) or [""])
-        available = max(1, size.lines - len(lines) - 2)
+        footer = textwrap.wrap(f"Full text: answer-{request['id']}.json", width)
+        available = max(1, size.lines - len(lines) - len(footer) - 2)
         if len(answer) > available:
-            answer = answer[:max(0, available - 1)] + [f"... full answer in answer-{request['id']}.json"]
+            answer = answer[-available:]
         lines.extend(answer)
-    print("\033[2J\033[H" + "\n".join(lines), end="\n", flush=True)
+        lines.extend([""] + footer)
+    print("\033[H" + "\n".join(lines) + "\033[J", end="", flush=True)
 
 
 def view(directory, index):
@@ -71,19 +76,22 @@ def view(directory, index):
         status = json.loads((directory / "status.json").read_text(encoding="utf-8"))
         path = directory / f"answer-{request['id']}.json"
         result = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-        state = (status["status"], result is not None)
+        state = (status["status"], len(result["output_tokens"]) if result else 0,
+                 result["finish_reason"] if result else None, shutil.get_terminal_size())
         if state != shown:
-            message = "Answer complete" if result else "Waiting for result"
+            message = "Waiting for result"
+            if result:
+                message = "Answer complete" if result["finish_reason"] else "Generating"
             if status["status"] == "waiting":
                 message = "Waiting for start"
             elif status["status"] == "running" and not result:
-                message = "Waiting for result (includes model loading and warmup)"
+                message = "Waiting for first token (includes loading and warmup)"
             elif status["status"] == "failed":
                 message = "Run failed: " + status["error"]
             display(config, request, result, message)
             shown = state
         if status["status"] in ("completed", "failed"):
-            print("\nCtrl-b, then d to leave the panes", flush=True)
+            print("\nCtrl-b, then d to leave the panes", end="", flush=True)
             input()
             return
         time.sleep(0.05)
@@ -91,7 +99,7 @@ def view(directory, index):
 
 def run(args):
     if not shutil.which("tmux"):
-        raise ValueError("tmux is required; run this inside your Vista GPU allocation")
+        raise ValueError("tmux is not on PATH; install it or add its directory to PATH")
     model = args.model.resolve()
     engine = args.engine.resolve()
     if not model.is_dir():
@@ -103,6 +111,9 @@ def run(args):
     prompts = json.loads(args.prompts.read_text(encoding="utf-8")) if args.prompts else PROMPTS
     if not isinstance(prompts, list) or len(prompts) != 4:
         raise ValueError("The demo needs exactly four prompts")
+    if any(not isinstance(request, dict) for request in prompts):
+        raise ValueError("Each prompt must be an object")
+    prompts = [dict(request, max_new_tokens=args.max_new_tokens) for request in prompts]
 
     from transformers import AutoTokenizer
 
@@ -112,7 +123,7 @@ def run(args):
     directory.mkdir(parents=True)
     socket = f"inference-video-{os.getpid()}-{time.time_ns()}"
     command = [str(engine), "--model", str(model), "--input", str(directory / "requests.json"),
-               "--output", str(directory / "engine.jsonl"), "--policy", args.policy,
+               "--output", str(directory / "engine.jsonl"), "--stream", str(directory / "tokens.jsonl"), "--policy", args.policy,
                "--batch-size", str(args.batch_size), "--preset", args.preset, "--warmup"]
     config = {"policy": args.policy, "batch_size": args.batch_size, "preset": args.preset,
               "prompts": prompts, "socket": socket, "command": command}
@@ -162,28 +173,39 @@ def run(args):
         with (directory / "engine.log").open("w", encoding="utf-8") as log:
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
             output = directory / "engine.jsonl"
-            while not output.exists() and process.poll() is None:
+            tokens_path = directory / "tokens.jsonl"
+            while not (output.exists() and tokens_path.exists()) and process.poll() is None:
                 time.sleep(0.02)
             completed = set()
-            if output.exists():
-                with output.open(encoding="utf-8") as stream:
-                    pending = ""
+            tokens = {request["id"]: [] for request in prompts}
+            final_tokens = {}
+            if output.exists() and tokens_path.exists():
+                with output.open(encoding="utf-8") as stream, tokens_path.open(encoding="utf-8") as events:
                     while True:
                         ended = process.poll() is not None
-                        pending += stream.read()
-                        while "\n" in pending:
-                            line, pending = pending.split("\n", 1)
-                            if not line.strip():
-                                continue
-                            result = json.loads(line)
+                        changed = set()
+                        for event in read_records(events):
+                            request_id = event["id"]
+                            if request_id not in tokens:
+                                raise RuntimeError("Engine streamed an unexpected request ID")
+                            tokens[request_id].append(event["token"])
+                            changed.add(request_id)
+                        for result in read_records(stream):
                             request_id = result["id"]
-                            if request_id in completed or request_id not in {request["id"] for request in prompts}:
+                            if request_id in completed or request_id not in tokens:
                                 raise RuntimeError("Engine returned an unexpected request ID")
-                            result["text"] = tokenizer.decode(result["output_tokens"], skip_special_tokens=True)
+                            result["text"] = tokenizer.decode(result["output_tokens"], skip_special_tokens=True,
+                                                              clean_up_tokenization_spaces=False)
                             save(directory / f"answer-{request_id}.json", result)
                             completed.add(request_id)
+                            final_tokens[request_id] = result["output_tokens"]
+                        for request_id in changed - completed:
+                            text = tokenizer.decode(tokens[request_id], skip_special_tokens=True,
+                                                    clean_up_tokenization_spaces=False).rstrip("\ufffd")
+                            save(directory / f"answer-{request_id}.json",
+                                 {"id": request_id, "output_tokens": tokens[request_id], "text": text, "finish_reason": None})
                         if ended:
-                            if pending.strip():
+                            if stream.read().strip() or events.read().strip():
                                 raise RuntimeError("Engine left an incomplete result")
                             break
                         time.sleep(0.02)
@@ -192,6 +214,8 @@ def run(args):
                 raise RuntimeError(f"Engine exited with code {code}; see engine.log")
             if len(completed) != 4:
                 raise RuntimeError(f"Engine returned {len(completed)} of four answers; see engine.log")
+            if tokens != final_tokens:
+                raise RuntimeError("Streamed tokens do not match the completed answers")
         save(directory / "status.json", {"status": "completed"})
         success = True
     except (Exception, KeyboardInterrupt) as error:
@@ -211,6 +235,17 @@ def run(args):
     return 0 if success else 1
 
 
+def read_records(stream):
+    while True:
+        position = stream.tell()
+        line = stream.readline()
+        if not line.endswith("\n"):
+            stream.seek(position)
+            return
+        if line.strip():
+            yield json.loads(line)
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == "_view":
         view(Path(sys.argv[2]), int(sys.argv[3]))
@@ -221,7 +256,8 @@ def main():
     parser.add_argument("--policy", choices=("fixed", "continuous"), default="fixed")
     parser.add_argument("--batch-size", type=int, choices=range(1, 5), default=2)
     parser.add_argument("--preset", choices=("baseline", "optimized"), default="baseline")
-    parser.add_argument("--prompts", type=Path, help="JSON file with four id, prompt, and max_new_tokens records")
+    parser.add_argument("--prompts", type=Path, help="JSON file with four id and prompt records")
+    parser.add_argument("--max-new-tokens", type=int, default=512, help="Common output-token limit for all four prompts")
     parser.add_argument("--out", type=Path, default=Path("results") / datetime.now().strftime("video-%Y%m%d-%H%M%S"))
     parser.add_argument("--no-attach", action="store_true", help="Start the panes without attaching this terminal")
     args = parser.parse_args()
