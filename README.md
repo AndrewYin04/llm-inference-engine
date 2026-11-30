@@ -10,6 +10,45 @@ The proposal targets at least 16 simultaneously active requests and at least 25%
 
 The [Inference Observatory](demo/README.md) replays the measured GH200 fixed and continuous runs (64 requests, 16 slots, original and optimized engines), shows the optimization ladder on the GH200 and the GTX 1650 Ti, Tu's attention checks and kernel timings, and an interactive admission illustration. Open `demo/dist/index.html` directly in a modern browser; no GPU or dependencies are needed. It replays recorded data, with links to the original evidence. See the demo guide for a three-minute presentation walkthrough and data regeneration instructions.
 
+## Record live answers
+
+`python/terminal_demo.py` opens four tmux panes with different prompts and runs
+one shared engine. Each pane shows its completed answer, queue time, time to
+first token, and completion time. Two active slots leave requests waiting so
+the difference between fixed and continuous admission is visible.
+
+Run inside a Vista GPU allocation after loading the modules and activating
+the Python environment described in the [Vista runbook](docs/vista-runbook.md).
+The engine must be built and the model available locally. Start tmux from the
+compute node, since a session on the login node does not move with an allocation.
+
+```sh
+python python/terminal_demo.py --model "$MODEL_DIR" --policy fixed --out results/video-fixed
+python python/terminal_demo.py --model "$MODEL_DIR" --policy continuous --out results/video-continuous
+```
+
+Start screen recording on your computer, then press Enter in the top-left pane.
+After the run, press Ctrl-b followed by d to detach. The script prints commands
+to reopen or close its own tmux session. It leaves existing sessions alone.
+Use a fresh output directory for each run.
+To stop an unfinished run, detach with Ctrl-b then d and press Ctrl-C in the
+original terminal. Ctrl-C inside a pane stops only that viewer.
+
+Both commands use the same four prompts, two slots, the baseline engine, and
+warmup. Use `--preset optimized` on both to compare the faster engine, or
+`--prompts prompts.json` to supply four records in the existing prompt format.
+`--batch-size` accepts 1–4; four slots admit all four requests immediately and
+do not demonstrate refilling. EOS remains enabled, so output lengths and
+completion order depend on the answers.
+
+Answers appear when requests finish; this is not token-by-token streaming.
+Displayed times come from the engine and exclude model loading and warmup.
+They do not include the delay for decoding text or updating a pane. Long answers
+are shortened to fit the pane; the full text and timings are saved in
+`answer-<id>.json`, alongside the raw engine output, summary, and log. tmux
+arranges the terminals; it does not create the video file. This four-request
+demonstration is separate from the repeated performance benchmarks.
+
 ## Current implementation status
 
 Continuous batching, the optimized kernels, the benchmark suite, the report, and the GH200 and MSI GPU results are merged into `main`. To run everything on Vista, follow the [Vista runbook](docs/vista-runbook.md). The repository contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed.
