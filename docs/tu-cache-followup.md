@@ -1,6 +1,6 @@
 # Tu's cache follow-up: run and evaluate
 
-Prepared November 30, 2026 on `feature/tu-cache-followup`. **GPU compilation, correctness, sanitizers and performance for this new code are pending.** Existing November 28 results describe the earlier engine. The production optimized preset does not enable this experiment.
+Prepared November 30, 2026 on `feature/tu-cache-followup`. **Model-free fusion and stale-tail checks, repeated component timings and sanitizers passed on GH200.** The [reviewed evidence](validation-results/vista-cache-fusion-20261130/README.md) includes raw reports, logs and checked source hashes. Tu also reported a passing full CUDA build, three CTest suites and both independent attention fixtures; those newer logs still need archiving. Model-backed release/reuse, graph switching and end-to-end performance remain pending checkpoint access. The production optimized preset does not enable this experiment.
 
 ## What is implemented
 
