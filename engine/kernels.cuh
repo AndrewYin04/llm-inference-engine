@@ -49,6 +49,10 @@ void add_rms_norm(__nv_bfloat16* hidden_state, const __nv_bfloat16* addend, cons
                   __nv_bfloat16* output, int rows, float epsilon, cudaStream_t stream = 0);
 // RoPE on the query and key heads of a fused [query | key | value] buffer in one launch.
 void rope_qk(__nv_bfloat16* qkv, int stride, const int* positions, int rows, float factor, cudaStream_t stream = 0);
+// Experimental single-launch RoPE + KV append; preserves rotated Q/K in qkv.
+// Accepts fused [query | key | value] rows, with unique (slot, position) pairs.
+void rope_store_kv(__nv_bfloat16* qkv, int stride, __nv_bfloat16* cache, const int* slots, const int* positions,
+                   int rows, int layer, float factor, cudaStream_t stream = 0);
 // gate = silu(gate) * up on a fused [gate | up] buffer.
 void silu_product_fast(__nv_bfloat16* gate_up, int stride, int rows, cudaStream_t stream = 0);
 void store_kv_fast(const __nv_bfloat16* key, const __nv_bfloat16* value, int stride, __nv_bfloat16* cache,

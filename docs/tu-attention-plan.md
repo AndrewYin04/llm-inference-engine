@@ -47,6 +47,10 @@ The [cache-capacity analysis](cache-capacity.md) is reproducible locally and exp
 
 The next bounded GPU task is a stronger **long-to-short slot-reuse test**: occupy a slot with a distinctive long history, release it, reuse it for a short prompt, decode several steps, and compare against an isolated fresh-engine run. Exercise both attention modes and serial/batched prefill, preserving existing tolerances and logging near ties. Existing contracts already test reuse; this explicitly stresses stale tails. Run contracts and memcheck on Vista and retain logs before claiming it passes.
 
-After correctness, profile a possible **RoPE-plus-KV-store fusion** with Aaron. A fused operation could remove a launch and intermediate K read, but must retain the rotated K output expected by existing references and preserve graph capture. Compare cache bytes, attention outputs and model contracts; benchmark kernel and full decode latency at B={1,4,16}. Proceed only if repeated GPU measurements show a benefit. This is a proposal, not an implemented optimization.
+After correctness, profile a possible **RoPE-plus-KV-store fusion** with Aaron. A fused operation could remove a launch and intermediate K read, but must retain the rotated K output expected by existing references and preserve graph capture. Compare cache bytes, attention outputs and model contracts; benchmark kernel and full decode latency at B={1,4,16}. Proceed only if repeated GPU measurements show a benefit. An opt-in implementation is now prepared on the follow-up branch below; GPU verification and measurements remain pending.
 
 Paged allocation is a larger extension: it requires a page pool, per-request tables, attention addressing, release/reuse rules, graph compatibility and fragmentation tests. The current 16-request admission limit would still need a separate change to exploit more capacity. Keep paging optional unless the team explicitly expands scope.
+
+## November 30 implementation follow-up
+
+The reuse tests and optional RoPE/KV-store fusion are now implemented on `feature/tu-cache-followup`, with model-free byte checks, sanitizer commands and paired end-to-end measurements. [Run instructions and current validation limits](tu-cache-followup.md) describe the pending GPU acceptance checks. Paging remains a scoped future extension.

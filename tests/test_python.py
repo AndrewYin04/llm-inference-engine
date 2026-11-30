@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 import compare_schedulers
 import cache_budget
+import cache_experiment
 import reference
 import tokenizer
 
@@ -31,6 +32,71 @@ class FakeTokenizer:
 
 
 class ToolTests(unittest.TestCase):
+    def test_cache_experiment_cli_with_fake_engine(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            engine = root / "fake-engine"
+            engine.write_text(f"#!{sys.executable}\n" + '''import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+def value(key): return args[args.index(key) + 1]
+requests = json.loads(Path(value('--input')).read_text())
+fused = '--fused-rope-cache' in args
+output = Path(value('--output'))
+rows = [{'id': r['id'], 'output_tokens': [10 + int(fused and Path(__file__).with_name('mismatch').exists())] * r['max_new_tokens']} for r in requests]
+output.write_text(''.join(json.dumps(r) + '\\n' for r in rows))
+Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed', 'tokens_per_second': 120 if fused else 100, 'p95_total_ms': 10, 'elapsed_ms': 20}))
+''')
+            engine.chmod(0o755)
+            model = root / "model"
+            model.mkdir()
+            (model / "model.safetensors").write_bytes(b"fake model; no inference")
+            command = [sys.executable, str(ROOT / "python" / "cache_experiment.py"),
+                       "--engine", str(engine), "--model", str(model), "--repeats", "1"]
+            output = root / "success"
+            result = subprocess.run(command + ["--output", str(output)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads((output / "report.json").read_text())
+            self.assertEqual(report["status"], "passed")
+            self.assertEqual(set(report["by_slots"]), {"1", "4", "16"})
+            self.assertEqual(report["by_slots"]["4"]["summary"]["throughput_ratio_fused_over_separate"], 1.2)
+            (root / "mismatch").touch()
+            failed = root / "failure"
+            result = subprocess.run(command + ["--output", str(failed)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads((failed / "report.json").read_text())["status"], "failed")
+            result = subprocess.run(command + ["--output", str(output)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads((output / "report.json").read_text())["status"], "passed")
+
+    def test_cache_experiment_summary(self):
+        pairs = []
+        for separate, fused in ((100, 120), (100, 120), (10000, 1)):
+            pairs.append({"separate": {"tokens_per_second": separate, "p95_total_ms": 20, "elapsed_ms": 30},
+                          "fused": {"tokens_per_second": fused, "p95_total_ms": 10, "elapsed_ms": 15}})
+        result = cache_experiment.summarize(pairs)
+        self.assertEqual(result["throughput_ratio_fused_over_separate"], 1.2)
+        self.assertEqual(result["p95_ratio_fused_over_separate"], 0.5)
+        self.assertEqual(result["tokens_per_second"]["separate"]["max"], 10000)
+        for invalid in ([], [{"separate": {"tokens_per_second": float("nan")}, "fused": {}}]):
+            with self.assertRaises(ValueError):
+                cache_experiment.summarize(invalid)
+
+    def test_cache_experiment_rejects_incomplete_tokens(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "out.jsonl"
+            requests = [{"id": 7, "max_new_tokens": 2}]
+            output.write_text(json.dumps({"id": 7, "output_tokens": [1, 2]}) + "\n")
+            self.assertEqual(cache_experiment.tokens_by_id(output, requests), {7: [1, 2]})
+            for rows in ([], [{"id": 7, "output_tokens": [1]}],
+                         [{"id": 8, "output_tokens": [1, 2]}],
+                         [{"id": 7, "output_tokens": [1, 2]}] * 2):
+                output.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                with self.subTest(rows=rows), self.assertRaises(ValueError):
+                    cache_experiment.tokens_by_id(output, requests)
+
     def test_cache_capacity_accounting(self):
         one = cache_budget.budget([1])
         self.assertEqual(one["logical_live_bytes"], 32768)

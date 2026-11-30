@@ -76,15 +76,22 @@ __device__ __forceinline__ float rope_frequency(int pair, float factor)
 }
 
 // Rotates one pair with Hugging Face's BF16 rounding of each product.
-__device__ __forceinline__ void rotate_pair(Bf16* head, int pair, int position, float factor)
+__device__ __forceinline__ void rotate_pair(Bf16* head, int pair, int position, float factor,
+                                            Bf16* cached_head = nullptr)
 {
     float angle = position * rope_frequency(pair, factor);
     float cosine = round_bf16(cosf(angle));
     float sine = round_bf16(sinf(angle));
     float a = __bfloat162float(head[pair]);
     float b = __bfloat162float(head[pair + head_dim / 2]);
-    head[pair] = __float2bfloat16(round_bf16(a * cosine) - round_bf16(b * sine));
-    head[pair + head_dim / 2] = __float2bfloat16(round_bf16(b * cosine) + round_bf16(a * sine));
+    Bf16 first = __float2bfloat16(round_bf16(a * cosine) - round_bf16(b * sine));
+    Bf16 second = __float2bfloat16(round_bf16(b * cosine) + round_bf16(a * sine));
+    head[pair] = first;
+    head[pair + head_dim / 2] = second;
+    if (cached_head) {
+        cached_head[pair] = first;
+        cached_head[pair + head_dim / 2] = second;
+    }
 }
 
 __device__ __forceinline__ std::size_t cache_base(int slot, int layer)
@@ -305,6 +312,27 @@ __global__ void rope_qk_kernel(Bf16* qkv, int stride, const int* positions, floa
     Bf16* base = qkv + static_cast<std::size_t>(row) * stride +
                  (head < query_heads ? head * head_dim : hidden + (head - query_heads) * head_dim);
     rotate_pair(base, threadIdx.x, positions[row], factor);
+}
+
+// Same Q/K rounding and in-place output as rope_qk. KV-head blocks also
+// append rotated K directly from registers and copy unrotated V to the cache.
+// Distinct rows must target distinct (slot, position) pairs, as in store_kv.
+__global__ void rope_store_kernel(Bf16* qkv, int stride, Bf16* cache, const int* slots,
+                                  const int* positions, int layer, float factor)
+{
+    int row = blockIdx.x, head = blockIdx.y, pair = threadIdx.x;
+    Bf16* source = qkv + static_cast<std::size_t>(row) * stride;
+    if (head < query_heads) {
+        rotate_pair(source + head * head_dim, pair, positions[row], factor);
+    } else {
+        int kv_head = head - query_heads;
+        std::size_t offset = cache_base(slots[row], layer) +
+                             static_cast<std::size_t>(positions[row]) * kv_width + kv_head * head_dim;
+        rotate_pair(source + hidden + kv_head * head_dim, pair, positions[row], factor, cache + offset);
+        const Bf16* value = source + hidden + kv_width + kv_head * head_dim;
+        cache[offset + kv_elements + pair] = value[pair];
+        cache[offset + kv_elements + pair + head_dim / 2] = value[pair + head_dim / 2];
+    }
 }
 
 // Two values per thread with 4-byte access; gate and up share a row of the fused buffer.
@@ -658,6 +686,14 @@ void add_rms_norm(Bf16* hidden_state, const Bf16* addend, const Bf16* weight, Bf
 void rope_qk(Bf16* qkv, int stride, const int* positions, int rows, float factor, cudaStream_t stream)
 {
     rope_qk_kernel<<<dim3(rows, query_heads + kv_heads), head_dim / 2, 0, stream>>>(qkv, stride, positions, factor);
+    check_launch();
+}
+
+void rope_store_kv(Bf16* qkv, int stride, Bf16* cache, const int* slots, const int* positions,
+                   int rows, int layer, float factor, cudaStream_t stream)
+{
+    rope_store_kernel<<<dim3(rows, query_heads + kv_heads), head_dim / 2, 0, stream>>>(
+        qkv, stride, cache, slots, positions, layer, factor);
     check_launch();
 }
 

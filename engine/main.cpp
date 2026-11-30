@@ -24,7 +24,7 @@ constexpr const char* usage =
     "  scheduling: [--policy fixed|continuous] [--batch-size 1-16] [--batch-timeout-ms MS]\n"
     "              [--prefill serial|batched] [--ignore-eos] [--warmup]\n"
     "  engine:     [--attention naive|fast] [--fused-norm] [--gemm separate|fused|lt|custom]\n"
-    "              [--output cpu|gpu|fused] [--cuda-graphs] [--op-timing]\n"
+    "              [--output-mode cpu|gpu|fused] [--cuda-graphs] [--op-timing] [--fused-rope-cache]\n"
     "              [--preset baseline|optimized]  (explicit flags override the preset)\n"
     "Defaults are the original engine: fixed batching, serial prefill, naive kernels.\n";
 
@@ -105,7 +105,7 @@ int main(int argc, char** argv)
         const std::set<std::string> valued = {"--model",     "--input",  "--output", "--batch-size", "--summary",
                                               "--policy",    "--batch-timeout-ms",  "--prefill",   "--attention",
                                               "--gemm",      "--output-mode",       "--preset"};
-        const std::set<std::string> flags = {"--ignore-eos", "--warmup", "--cuda-graphs", "--fused-norm", "--op-timing"};
+        const std::set<std::string> flags = {"--ignore-eos", "--warmup", "--cuda-graphs", "--fused-norm", "--op-timing", "--fused-rope-cache"};
         std::map<std::string, std::string> args;
         for (int i = 1; i < argc; ++i) {
             const std::string key = argv[i];
@@ -167,6 +167,8 @@ int main(int argc, char** argv)
         choose("--output-mode", engine_options.output, OutputMode::cpu, OutputMode::gpu, OutputMode::fused);
         if (args.contains("--fused-norm"))
             engine_options.fused_norm = true;
+        if (args.contains("--fused-rope-cache"))
+            engine_options.fused_rope_cache = true;
         if (args.contains("--cuda-graphs"))
             engine_options.cuda_graphs = true;
         if (args.contains("--op-timing")) {
@@ -291,6 +293,7 @@ int main(int argc, char** argv)
             {"engine",
              {{"attention", to_string(engine_options.attention)},
               {"fused_norm", engine_options.fused_norm},
+              {"fused_rope_cache", engine_options.fused_rope_cache},
               {"gemm", to_string(engine_options.gemm)},
               {"output", to_string(engine_options.output)},
               {"cuda_graphs", engine_options.cuda_graphs},

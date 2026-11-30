@@ -386,7 +386,8 @@ struct Engine::State
         require(!(next.cuda_graphs && next.output == OutputMode::cpu),
                 "CUDA graphs need GPU token selection (--output gpu or fused)");
         if (next.attention != graph_options.attention || next.fused_norm != graph_options.fused_norm ||
-            next.gemm != graph_options.gemm || next.output != graph_options.output)
+            next.gemm != graph_options.gemm || next.output != graph_options.output ||
+            next.fused_rope_cache != graph_options.fused_rope_cache)
             destroy_graphs();
         options = next;
     }
@@ -602,19 +603,24 @@ struct Engine::State
                 }
             });
             timed(op_rope, [&] {
-                if (fused) {
+                if (options.fused_rope_cache) {
+                    k::rope_store_kv(qkv.data, k::qkv_width, cache.data, slots, positions, rows, layer,
+                                     rope_factor, stream);
+                } else if (fused) {
                     k::rope_qk(qkv.data, k::qkv_width, positions, rows, rope_factor, stream);
                 } else {
                     k::rope(query, k::qkv_width, positions, rows, k::query_heads, rope_factor, stream);
                     k::rope(key, k::qkv_width, positions, rows, k::kv_heads, rope_factor, stream);
                 }
             });
-            timed(op_kv_store, [&] {
-                if (fast_attention)
-                    k::store_kv_fast(key, value, k::qkv_width, cache.data, slots, positions, rows, layer, stream);
-                else
-                    k::store_kv(key, value, k::qkv_width, cache.data, slots, positions, rows, layer, stream);
-            });
+            if (!options.fused_rope_cache) {
+                timed(op_kv_store, [&] {
+                    if (fast_attention)
+                        k::store_kv_fast(key, value, k::qkv_width, cache.data, slots, positions, rows, layer, stream);
+                    else
+                        k::store_kv(key, value, k::qkv_width, cache.data, slots, positions, rows, layer, stream);
+                });
+            }
             timed(op_attention, [&] {
                 if (fast_attention)
                     k::attention_fast(query, k::qkv_width, cache.data, slots, positions, attention_output.data, rows,

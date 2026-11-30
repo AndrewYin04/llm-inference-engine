@@ -43,6 +43,8 @@ struct EngineOptions
     bool cuda_graphs = false;
     // Record CUDA events around every operation. Disables graph replay.
     bool op_timing = false;
+    // Experimental; not enabled by the optimized preset until GPU evaluation.
+    bool fused_rope_cache = false;
 };
 
 const char* to_string(AttentionKernel value);

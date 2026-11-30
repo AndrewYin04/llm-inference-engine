@@ -240,6 +240,85 @@ void mode_contracts(Engine& engine)
     engine.set_options(baseline);
 }
 
+// Isolated reference traces are created in a separate Engine before any long
+// history is installed. Reuse runs consume reference tokens (teacher forcing).
+Trace isolated_trace(Engine& engine, const std::vector<int>& prompt)
+{
+    Trace trace;
+    trace.outputs.push_back(engine.prefill(900, prompt));
+    for (int step = 0; step < 3; ++step)
+        trace.outputs.push_back(engine.decode_step({900}, {trace.outputs.back().token}).at(0));
+    engine.release(900);
+    return trace;
+}
+
+void cache_contracts(const std::string& model)
+{
+    const std::vector<std::vector<int>> prompts = {make_prompt(4, 41), make_prompt(17, 42), make_prompt(33, 43)};
+    std::vector<Trace> expected;
+    Trace graph_reference;
+    {
+        Engine fresh(model);
+        for (const auto& prompt : prompts)
+            expected.push_back(isolated_trace(fresh, prompt));
+        graph_reference = scenario(fresh, false);
+    }
+    for (auto attention : {AttentionKernel::naive, AttentionKernel::fast})
+        for (bool fusion : {false, true})
+            for (bool batched : {false, true}) {
+                EngineOptions options;
+                options.attention = attention;
+                options.fused_rope_cache = fusion;
+                Engine dirty(model, options);
+                // Lowest free slot assignment guarantees slots 0,1,2 here.
+                auto long_a = dirty.prefill(100, make_prompt(512, 80));
+                auto long_b = dirty.prefill(101, make_prompt(512, 81));
+                auto neighbor = dirty.prefill(102, prompts[2]);
+                same_output(neighbor, expected[2].outputs[0], "neighbor before reuse");
+                auto advanced = dirty.decode_step({101, 100}, {long_b.token, long_a.token});
+                check(advanced.size() == 2, "long-history decode count");
+                dirty.release(101);  // slot 1 has 513 tokens, and is NOT cleared
+                // New rows map to slots 1 and 3, not row indices 0 and 1.
+                std::vector<TokenOutput> first;
+                if (batched)
+                    first = dirty.prefill_batch({200, 201}, {prompts[0], prompts[1]});
+                else
+                    first = {dirty.prefill(200, prompts[0]), dirty.prefill(201, prompts[1])};
+                for (int row = 0; row < 2; ++row)
+                    same_output(first.at(row), expected[row].outputs[0], "long-to-short prefill");
+                // Reordered rows plus a live neighbor check both slot isolation
+                // and stale tails over several appends, not just first logits.
+                for (int step = 1; step <= 3; ++step) {
+                    auto outputs = dirty.decode_step({201, 102, 200},
+                        {expected[1].outputs[step - 1].token, expected[2].outputs[step - 1].token,
+                         expected[0].outputs[step - 1].token});
+                    check(outputs.size() == 3, "reuse decode count");
+                    same_output(outputs[0], expected[1].outputs[step], "new slot after reuse");
+                    same_output(outputs[1], expected[2].outputs[step], "live neighbor during reuse");
+                    same_output(outputs[2], expected[0].outputs[step], "short request after long history");
+                }
+                for (auto id : {100, 102, 200, 201})
+                    dirty.release(id);
+                std::cout << "passed long-to-short cache reuse attention=" << to_string(attention)
+                          << " fusion=" << fusion << " batched_prefill=" << batched << '\n';
+            }
+    // Capture/replay both variants, then switch back: stale graphs must not
+    // survive a fusion option change. GPU selection is required for graphs.
+    Engine graphs(model);
+    EngineOptions options;
+    options.attention = AttentionKernel::fast;
+    options.fused_norm = true;
+    options.output = OutputMode::gpu;
+    options.cuda_graphs = true;
+    for (bool fusion : {false, true, false}) {
+        options.fused_rope_cache = fusion;
+        graphs.set_options(options);
+        same_trace(scenario(graphs, true, &graph_reference), graph_reference, "cache fusion graph capture");
+        same_trace(scenario(graphs, true, &graph_reference), graph_reference, "cache fusion graph replay");
+    }
+    std::cout << "passed cache fusion graph capture, replay and option switching\n";
+}
+
 void write_steps(Engine& engine, const json& requests, std::ostream& output)
 {
     check(requests.is_array() && !requests.empty(), "Requests must be a nonempty JSON list");
@@ -269,7 +348,7 @@ int main(int argc, char** argv)
 {
     try {
         std::string model, input, output;
-        bool test_contracts = false, test_modes = false;
+        bool test_contracts = false, test_modes = false, test_cache = false;
         EngineOptions options;  // --requests uses these; logits stay on the CPU
         for (int i = 1; i < argc; ++i) {
             std::string arg = argv[i];
@@ -281,6 +360,8 @@ int main(int argc, char** argv)
                 test_contracts = true;
             else if (arg == "--modes")
                 test_modes = true;
+            else if (arg == "--cache-contracts")
+                test_cache = true;
             else if (arg == "--model")
                 model = value();
             else if (arg == "--requests")
@@ -289,6 +370,8 @@ int main(int argc, char** argv)
                 output = value();
             else if (arg == "--fused-norm")
                 options.fused_norm = true;
+            else if (arg == "--fused-rope-cache")
+                options.fused_rope_cache = true;
             else if (arg == "--attention") {
                 auto v = value();
                 check(v == "naive" || v == "fast", "--attention must be naive or fast");
@@ -302,12 +385,14 @@ int main(int argc, char** argv)
                                : v == "custom" ? GemmMode::custom
                                                : GemmMode::separate;
             } else
-                throw std::runtime_error("Usage: engine_contract --model DIR [--contracts] [--modes] OR --requests "
+                throw std::runtime_error("Usage: engine_contract --model DIR [--contracts] [--modes] [--cache-contracts] OR --requests "
                                          "JSON --output JSONL [--attention naive|fast] [--fused-norm] "
-                                         "[--gemm separate|fused|lt|custom]");
+                                         "[--gemm separate|fused|lt|custom] [--fused-rope-cache]");
         }
         check(!model.empty(), "--model is required");
-        if (test_contracts || test_modes) {
+        if (test_contracts || test_modes || test_cache) {
+            if (test_cache)
+                cache_contracts(model);
             Engine engine(model);
             if (test_contracts) {
                 base_contracts(engine);
