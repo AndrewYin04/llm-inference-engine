@@ -1,12 +1,8 @@
 # Tu's checkpoint demo: attention and KV-cache validation
 
-## What blocks a demo?
+## Current status
 
-This work builds on `feature/inference-baseline` at `69f95d7`, on the separate branch `feature/tu-attention-checkpoint`. That newer baseline uses a fixed 1 GiB cache, not the older paged implementation on `feature/basic-gpu-inference`.
-
-The reviewed baseline already implements the attention/cache operations. There is no known missing attention function that must be implemented before single-model text generation can run. However, CUDA compilation and GPU numerical correctness have not been established by the available local results. A real text demo additionally requires the authorized model files and reference setup. Continuous scheduling is not implemented on this branch.
-
-For today's checkpoint, first establish a small model-free GPU demo of Tu's owned component. This is a component demo, not a deployed text-generation service or evidence of continuous-batching speedup.
+The model-free fixture and both attention kernels are merged into `main`, alongside continuous batching and the text-generation engine. The original November 10 fixture passed all six cases with a clean memcheck; the [November 28 GH200 rerun](validation-results/vista-gh200-20261128/README.md) passed all six for both original and fast kernels, with zero cache mismatches. Historical checkpoint notes below retain their original context. These component checks complement whole-model validation and do not by themselves establish scheduler speedup.
 
 ## New executable
 
@@ -33,15 +29,14 @@ From a login node, obtain a GPU allocation:
 idev -A TRA25006 -p gh-dev -N 1 -n 1 -t 01:00:00
 ```
 
-Once on a compute node, fetch the new branch into a personal checkout. Preserve any local edits before switching branches:
+Update a personal checkout on the login node before allocating, since compute nodes may not reach GitHub. Preserve local edits before switching. On the compute node, use that checkout:
 
 ```sh
 hostname
 nvidia-smi
-module load gcc cuda
-cd "$WORK/llm-inference-engine"
-git fetch origin
-git switch feature/tu-attention-checkpoint
+module load gcc/13.2.0 cuda/12.5
+cd /path/to/your/llm-inference-engine
+# Before allocating, on the login node: git switch main && git pull --ff-only origin main
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=90
 cmake --build build --target attention_demo --parallel 4
 ```

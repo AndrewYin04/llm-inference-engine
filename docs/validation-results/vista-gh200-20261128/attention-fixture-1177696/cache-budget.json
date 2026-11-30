@@ -1,0 +1,129 @@
+{
+  "scope": "logical KV capacity accounting; no GPU execution or measured memory traffic",
+  "source": {
+    "path": "docs/validation-results/vista-gh200-20261128/attention-fixture-1177696/attention-fixture-fast.json",
+    "sha256": "5b60316b60991e387437777ffe555d596840db27f63cd34880a97d7410e18710"
+  },
+  "assumptions": [
+    "16 slots, 2048 tokens/slot, 16 layers, 8 KV heads, head dimension 64, BF16",
+    "Live bytes count useful prefixes across all layers, not stale physical contents after release.",
+    "Page figures model assigned payload only: exclude tables, allocator overhead and preallocated pool.",
+    "No paging implementation, speedup, increased admission limit or actual allocation reduction is claimed."
+  ],
+  "cases": [
+    {
+      "case": "single-16",
+      "context_lengths": [
+        16
+      ],
+      "active_slots": 1,
+      "bytes_per_cached_token_all_layers": 32768,
+      "fixed_reserved_bytes": 1073741824,
+      "logical_live_bytes": 524288,
+      "live_fraction_of_fixed": 0.00048828125,
+      "unused_active_slot_bytes": 66584576,
+      "inactive_slot_bytes": 1006632960,
+      "hypothetical_page_tokens": 16,
+      "hypothetical_assigned_page_bytes": 524288,
+      "hypothetical_page_tail_bytes": 0
+    },
+    {
+      "case": "single-128",
+      "context_lengths": [
+        128
+      ],
+      "active_slots": 1,
+      "bytes_per_cached_token_all_layers": 32768,
+      "fixed_reserved_bytes": 1073741824,
+      "logical_live_bytes": 4194304,
+      "live_fraction_of_fixed": 0.00390625,
+      "unused_active_slot_bytes": 62914560,
+      "inactive_slot_bytes": 1006632960,
+      "hypothetical_page_tokens": 16,
+      "hypothetical_assigned_page_bytes": 4194304,
+      "hypothetical_page_tail_bytes": 0
+    },
+    {
+      "case": "single-512",
+      "context_lengths": [
+        512
+      ],
+      "active_slots": 1,
+      "bytes_per_cached_token_all_layers": 32768,
+      "fixed_reserved_bytes": 1073741824,
+      "logical_live_bytes": 16777216,
+      "live_fraction_of_fixed": 0.015625,
+      "unused_active_slot_bytes": 50331648,
+      "inactive_slot_bytes": 1006632960,
+      "hypothetical_page_tokens": 16,
+      "hypothetical_assigned_page_bytes": 16777216,
+      "hypothetical_page_tail_bytes": 0
+    },
+    {
+      "case": "single-2047",
+      "context_lengths": [
+        2047
+      ],
+      "active_slots": 1,
+      "bytes_per_cached_token_all_layers": 32768,
+      "fixed_reserved_bytes": 1073741824,
+      "logical_live_bytes": 67076096,
+      "live_fraction_of_fixed": 0.062469482421875,
+      "unused_active_slot_bytes": 32768,
+      "inactive_slot_bytes": 1006632960,
+      "hypothetical_page_tokens": 16,
+      "hypothetical_assigned_page_bytes": 67108864,
+      "hypothetical_page_tail_bytes": 32768
+    },
+    {
+      "case": "ragged-4",
+      "context_lengths": [
+        1,
+        17,
+        129,
+        2047
+      ],
+      "active_slots": 4,
+      "bytes_per_cached_token_all_layers": 32768,
+      "fixed_reserved_bytes": 1073741824,
+      "logical_live_bytes": 71892992,
+      "live_fraction_of_fixed": 0.06695556640625,
+      "unused_active_slot_bytes": 196542464,
+      "inactive_slot_bytes": 805306368,
+      "hypothetical_page_tokens": 16,
+      "hypothetical_assigned_page_bytes": 73400320,
+      "hypothetical_page_tail_bytes": 1507328
+    },
+    {
+      "case": "ragged-16",
+      "context_lengths": [
+        1,
+        15,
+        16,
+        17,
+        31,
+        32,
+        33,
+        63,
+        64,
+        65,
+        127,
+        128,
+        129,
+        255,
+        512,
+        2047
+      ],
+      "active_slots": 16,
+      "bytes_per_cached_token_all_layers": 32768,
+      "fixed_reserved_bytes": 1073741824,
+      "logical_live_bytes": 115834880,
+      "live_fraction_of_fixed": 0.107879638671875,
+      "unused_active_slot_bytes": 957906944,
+      "inactive_slot_bytes": 0,
+      "hypothetical_page_tokens": 16,
+      "hypothetical_assigned_page_bytes": 118489088,
+      "hypothetical_page_tail_bytes": 2654208
+    }
+  ]
+}

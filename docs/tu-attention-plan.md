@@ -1,102 +1,52 @@
 # Tu's decode-attention and KV-cache work
 
-Tu's original review covered `feature/basic-gpu-inference` at `5fc56fe` on November 10, 2026. The paths and cache layout below were updated when carrying that review onto `feature/inference-baseline`, whose five baseline commits end at `1cf016d`. This is a proposed work sequence for the ownership in the team proposal. GPU validation and performance results remain pending.
+Updated November 30, 2026. The team has confirmed the proposal's division of responsibility. This replaces the November 10 baseline review and its now-completed task list; that review remains in Git history.
 
-## What you own
+## Ownership and current status
 
-Your responsibility is the CUDA path that writes a processed token's keys and values into its request's cache and computes attention over that request's history. Establish correctness first, measure the current implementation, then make one bounded optimization with a retained baseline.
+Tu owns attention correctness, KV-cache updates/isolation, and measurements of context-length scaling and memory behavior. Andrew owns request admission and scheduling; coordinate cache lifecycle changes with him. Rayaan owns projections/output and Aaron owns normalization, RoPE and activation kernels. Shared implementation work does not change this division.
 
-Andrew owns which requests the scheduler chooses. You own making attention/cache operations work for those chosen requests even when batch order, request slots, and lengths differ. Coordinate cache layout and lifecycle edits with the engine/runtime owners. You do not need to rewrite the model loader, tokenizer, GEMMs, or scheduler to deliver your part.
+The baseline, optimized grouped-query attention, vectorized KV stores, model-free fixture and evaluation are merged into `main`. No rewrite of the loader or scheduler is needed to finish this area.
 
-## Read the actual path in this order
+The [November 28 GH200 evidence](validation-results/vista-gh200-20261128/README.md) includes:
 
-1. `engine/executor.h`: the public prefill/decode/release contract.
-2. `engine/kernels.cuh`: dimensions, fixed cache layout, operation interfaces.
-3. `Engine::prefill` and `Engine::decode_step` in `engine/engine.cu`: IDs become slots and positions, and capacity is checked.
-4. `Engine::State::forward`: each layer projects Q/K/V, applies RoPE, calls `store_kv`, then calls `attention`.
-5. `store_kernel`, `attention_score`, and `attention_kernel` in `engine/kernels.cu`: your primary numerical implementation.
-6. `Engine::release` and `Engine::State::slot_for`: cache ownership and reuse.
-7. `tests/engine_contract.cpp` and `python/reference.py`: whole-engine smoke and model reference checks.
+- Both attention variants passing all six model-free cases, including ragged lengths, permuted slots, multiple layers and full-cache isolation checks.
+- Zero cache mismatches and zero outputs outside `rtol=0.02, atol=0.02` in those fixtures.
+- At context 2,047, attention decreases from about 1,679 to 40.5 microseconds (about 41.4x); this is a component measurement, not an end-to-end speedup.
+- Whole-engine contracts, mode checks and sanitizer evidence in separate recorded jobs. Whole-model BF16 comparisons have the precision qualifications in [validation](validation.md); component passes do not imply every model logit meets the fixed tolerance.
+
+## Read the path
+
+1. `engine/executor.h`: prefill/decode/release contract and limits.
+2. `engine/kernels.cuh`: fixed cache layout and kernel interfaces.
+3. `Engine::State::prefill`, `Engine::decode_step`, and `Engine::release` in `engine/engine.cu`: slot assignment, lengths and lifetime.
+4. `enqueue_layers`: project Q/K/V, apply RoPE, store K/V, attend to initialized history.
+5. `engine/kernels.cu`: original attention, `attention_fast`, and the two KV stores.
+6. `tests/attention_demo.cu`, `tests/attention_fixture.h`, and `tests/engine_contract.cpp`: independent reference, untouched-cache checks, reordered requests and slot reuse.
 
 ## Data contract
 
-For decode with B active rows:
+For B decode rows, Q/output are `[B, 32, 64]` and new K/V are each `[B, 8, 64]`. Input row order follows the selected request IDs, not physical slot order. A query head uses KV head `h / 4`.
 
-| Input | Shape/meaning |
-| --- | --- |
-| Q | `[B, 32, 64]`, flattened as `[B, 2048]` |
-| New K and V | Each `[B, 8, 64]`, flattened as `[B, 512]` |
-| slots | B engine slot IDs; these are not external request IDs |
-| positions | B zero-based positions of the tokens currently being consumed |
-| Output | `[B, 32, 64]`, flattened as `[B, 2048]` |
-
-The cache has shape `[16 slots, 16 layers, 2 K/V regions, 2048 positions, 512 values]`. Each slot/layer contains a K region `[2048, 512]` followed by a V region of the same size. BF16 elements take two bytes, so the full cache reserves 1 GiB.
-
-For row r, layer l, and token position p:
+The BF16 cache is `[16 slots, 16 layers, 2 K/V regions, 2048 positions, 512 values]`: 1 GiB total, 64 MiB per slot, 32 KiB per token across all layers. Kernel input strides are measured in elements, not bytes.
 
 ```text
 kv_elements = 2048 * 512
-base = (slots[r] * 16 + l) * 2 * kv_elements
-K element address = cache + base + p * 512 + column
-V element address = K element address + kv_elements
+base = (slot * 16 + layer) * 2 * kv_elements
+K address = cache + base + position * 512 + column
+V address = K address + kv_elements
 ```
 
-These addresses are measured in BF16 elements, not bytes. Query head h uses KV head `h / 4`. Attention can read positions 0 through `positions[r]`, including the current token after its K/V have been stored. During prefill, rows are positions of one prompt; during decode, rows are tokens from different requests.
+Attention reads positions 0 through the current consumed position, after its K/V store. The token returned by prefill/decode is not cached until it is consumed by a later decode call. Release synchronizes the stream and resets slot ownership/length, without clearing cache bytes. Safe reuse depends on overwriting the new prefix and bounding every attention read to the new request's history.
 
-Releasing a slot does not clear its storage. A new prompt overwrites the prefix, and attention reads only that request's initialized history.
+The fast attention kernel parallelizes context work and reuses a KV head across four query heads; it retains the baseline's explicit BF16 score/probability rounding. The fast KV store uses vector accesses. Keep the original path for comparisons.
 
-## What Aaron already provided
+## Useful remaining work
 
-- A validated-format BF16 checkpoint loader and owned CUDA buffers.
-- Stable request IDs mapped to reusable slots, capacity checks, and release.
-- One batched K/V store kernel per layer, used in both prefill and decode.
-- Shared position-aware causal grouped-query attention.
-- Whole-engine smoke and model reference programs.
+The [cache-capacity analysis](cache-capacity.md) is reproducible locally and explains fixed-slot waste without claiming a GPU improvement. It is complete as an accounting tool; the hypothetical page figures do not implement paging.
 
-The batched writes and fixed slot storage are already part of the baseline. Measure them before choosing an optimization.
+The next bounded GPU task is a stronger **long-to-short slot-reuse test**: occupy a slot with a distinctive long history, release it, reuse it for a short prompt, decode several steps, and compare against an isolated fresh-engine run. Exercise both attention modes and serial/batched prefill, preserving existing tolerances and logging near ties. Existing contracts already test reuse; this explicitly stresses stale tails. Run contracts and memcheck on Vista and retain logs before claiming it passes.
 
-## Important review observations
+After correctness, profile a possible **RoPE-plus-KV-store fusion** with Aaron. A fused operation could remove a launch and intermediate K read, but must retain the rotated K output expected by existing references and preserve graph capture. Compare cache bytes, attention outputs and model contracts; benchmark kernel and full decode latency at B={1,4,16}. Proceed only if repeated GPU measurements show a benefit. This is a proposal, not an implemented optimization.
 
-1. **GPU correctness is still unestablished in the reviewed evidence.** The commit and AI disclosure record CPU validation only. Run CUDA compilation and numerical checks before treating this as a working baseline.
-2. **Attention favors reference compatibility over speed.** A 64-thread block handles one query head/row. It loops over history twice and recomputes each QK score. There are two block barriers in each score computation, so a context of length L entails roughly 4L such barriers per block. This is a profiling hypothesis, not a measured bottleneck.
-3. **Rounding is part of the current baseline.** Scores are rounded to BF16, then scaled/rounded; probabilities are rounded before value accumulation. Replacing this with an ordinary FP32 online softmax changes numerical behavior. Retain the original implementation and compare both outputs and end-to-end logits before deciding whether the change is acceptable.
-4. **There is no standalone attention/cache check in the current branch.** The engine smoke check covers unequal prompt lengths, reordered IDs, slot reuse, and all 16 slots. It does not isolate attention or cover the full context range.
-5. **No performance harness isolates your kernels yet.** The engine reference probe includes transfers and serialization, so its process duration is not a kernel benchmark. Add CUDA-event timing around repeated, preallocated device operations, with warmup and synchronization at measurement boundaries.
-
-## Recommended first contribution
-
-Run the existing engine smoke and model reference checks on Vista first. If they expose an attention problem or cannot isolate a case needed for your optimization, add a small focused check of public attention/cache inputs and outputs. Such a check could run without model weights. It is proposed work, not an existing test program.
-
-Useful cases for that focused check include:
-
-- Multiple slots with distinct K/V histories and unequal lengths, such as 1, 15, 16, 17, 31, 32, and 33.
-- Permuted batch row/slot mappings.
-- More than one layer; sentinel values around untouched regions to detect stray writes.
-- A decode append followed by comparison with a PyTorch reference over the extended history.
-- Longer representative histories: 128, 512, 1024, and 2047 consumed tokens. Keep diagnostic JSON sizes manageable.
-- Keep the existing public engine checks for reordered IDs and release/reuse passing.
-
-Have the focused check call the public kernels and compare outputs. For KV writes, compare written values and check unrelated regions remain unchanged. Keep the existing model comparison tolerance; do not loosen it to make a failing optimization pass.
-
-The first contribution is ready when CUDA builds, engine/model checks pass on the GPU, relevant Compute Sanitizer runs pass, and a baseline timing table exists. Run any focused checks added for the chosen optimization too. Record failures if any check is unmet.
-
-## Then choose one optimization
-
-Profile first. A relatively contained attention candidate is to compute scores once, keep them in shared scratch, and reuse them for the weighted-value pass. Preserve the BF16 rounding points initially. Account for shared-memory use and compare with the original kernel. This reduces repeated score work but does not automatically fix serialization over context positions.
-
-A more ambitious candidate processes context tiles with multiple warps, followed by a correct softmax reduction. Keep it as a second step. A naive one-pass online implementation may improve speed but will not reproduce the current explicit BF16 probability rounding automatically.
-
-Suggested timing matrix: B in {1, 4, 8, 16}, cached attention lengths in {16, 128, 512, 1024, 2047}, unequal-length cases, and permuted row/slot mappings. Report attention time, cache-store time, and full decode-step latency separately. Estimated bytes are not measured bandwidth; use profiler counters for memory-traffic claims. Also check prefill, because the default math path is shared.
-
-## GPU commands already supported
-
-From the repository root inside a suitable CUDA allocation, follow the build instructions in README.md. Then use fresh output paths:
-
-```sh
-mkdir -p results
-./build/engine_contract --model /path/to/llama-1b --contracts
-python python/reference.py --model /path/to/llama-1b --engine-contract ./build/engine_contract --requests requests.json --report results/tu-baseline-model.json
-compute-sanitizer --tool memcheck --leak-check full ./build/engine_contract --model /path/to/llama-1b --contracts
-```
-
-`requests.json` must contain valid tokenized requests; create it with `python/tokenizer.py encode` as shown in README.md. These engine/model checks need the authorized checkpoint. GPU checks are explicit commands, not automatically registered CUDA tests in CTest. An exit code of 77 from the Python reference check means skipped, not passed. See [validation instructions](validation.md) for details.
+Paged allocation is a larger extension: it requires a page pool, per-request tables, attention addressing, release/reuse rules, graph compatibility and fragmentation tests. The current 16-request admission limit would still need a separate change to exploit more capacity. Keep paging optional unless the team explicitly expands scope.

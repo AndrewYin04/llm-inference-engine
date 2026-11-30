@@ -60,10 +60,10 @@ Keep separate Git checkouts, build directories, and Python environments for each
 
 ```sh
 cd "$WORK"
-git clone --branch feature/inference-baseline https://github.com/AndrewYin04/llm-inference-engine.git
+git clone --branch main https://github.com/AndrewYin04/llm-inference-engine.git
 ```
 
-The code branch above is the newer fixed-cache implementation branch. Tu's checkpoint demo is on `feature/tu-attention-checkpoint`; see [its instructions](checkpoint-attention-demo.md) for switching to that branch. Check with the team if these are later merged or replaced.
+The fixed-cache engine, continuous scheduler and Tu's attention demo are now merged into `main`. See [the full runbook](vista-runbook.md) for current validation commands and [the component demo](checkpoint-attention-demo.md) for model-free checks.
 
 ## Request a GPU session
 

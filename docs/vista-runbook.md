@@ -6,6 +6,8 @@ GTX 1650 Ti before this runbook was written; see
 [the MSI record](validation-results/msi-gtx1650ti-20261128/README.md) for its
 output and stage times.
 
+The completed [November 28 GH200 runs](validation-results/vista-gh200-20261128/README.md) are the current Vista evidence. Use `main` for new runs and retain the tested revision and dirty state.
+
 ## What the run produces
 
 | Stage | What it does | Output |
@@ -34,8 +36,8 @@ Compute nodes may not reach GitHub, so update the checkout before allocating.
 ```sh
 cd /path/to/your/llm-inference-engine
 git fetch origin
-git switch feature/continuous-batching     # first time: git switch --track origin/feature/continuous-batching
-git pull --ff-only
+git switch main
+git pull --ff-only origin main
 MODEL_DIR="$SCRATCH/models/Llama-3.2-1B-Instruct"
 ls "$MODEL_DIR"/model.safetensors "$MODEL_DIR"/config.json
 ```

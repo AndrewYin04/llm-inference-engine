@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 import compare_schedulers
+import cache_budget
 import reference
 import tokenizer
 
@@ -30,6 +31,41 @@ class FakeTokenizer:
 
 
 class ToolTests(unittest.TestCase):
+    def test_cache_capacity_accounting(self):
+        one = cache_budget.budget([1])
+        self.assertEqual(one["logical_live_bytes"], 32768)
+        self.assertEqual(one["fixed_reserved_bytes"], 1073741824)
+        self.assertEqual(one["hypothetical_assigned_page_bytes"], 16 * 32768)
+        full = cache_budget.budget([2048] * 16)
+        self.assertEqual(full["live_fraction_of_fixed"], 1)
+        self.assertEqual(full["hypothetical_page_tail_bytes"], 0)
+        ragged = cache_budget.budget([1, 16, 17])
+        self.assertEqual(ragged["hypothetical_assigned_page_bytes"], 64 * 32768)
+        for result in (one, full, ragged):
+            self.assertEqual(result["fixed_reserved_bytes"], result["logical_live_bytes"] +
+                             result["unused_active_slot_bytes"] + result["inactive_slot_bytes"])
+        for lengths in ([], [1] * 17, [0], [2049], [True], [1.5]):
+            with self.subTest(lengths=lengths), self.assertRaises(ValueError):
+                cache_budget.budget(lengths)
+        with self.assertRaises(ValueError):
+            cache_budget.budget([1], 0)
+
+    def test_cache_budget_cli(self):
+        import json
+        command = [sys.executable, str(ROOT / "python" / "cache_budget.py")]
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / "fixture.json"
+            fixture.write_text(json.dumps({"status": "passed", "cases": [
+                {"case": "example", "status": "passed", "context_lengths": [16, 17]}]}))
+            result = subprocess.run(command + ["--fixture", str(fixture)], capture_output=True, text=True, check=True)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["cases"][0]["logical_live_bytes"], 33 * 32768)
+            self.assertEqual(len(report["source"]["sha256"]), 64)
+            fixture.write_text('{"status":"failed"}')
+            result = subprocess.run(command + ["--fixture", str(fixture)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+
     def test_text_roundtrip(self):
         request = {"id": 7, "prompt": "hi", "max_new_tokens": 3}
         for plain in (False, True):
