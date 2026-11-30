@@ -1,0 +1,33 @@
+[ 16%] Building CXX object CMakeFiles/attention_fixture_test.dir/tests/attention_fixture_test.cpp.o
+[ 16%] Building CUDA object CMakeFiles/inference_engine.dir/engine/engine.cu.o
+[ 16%] Building CXX object CMakeFiles/inference_runtime.dir/engine/runtime.cpp.o
+[ 16%] Building CUDA object CMakeFiles/kernel_bench.dir/tests/kernel_bench.cu.o
+[ 20%] Linking CXX executable attention_fixture_test
+[ 20%] Built target attention_fixture_test
+[ 25%] Building CUDA object CMakeFiles/attention_demo.dir/tests/attention_demo.cu.o
+[ 29%] Linking CXX static library libinference_runtime.a
+[ 29%] Built target inference_runtime
+[ 33%] Building CUDA object CMakeFiles/cache_fusion.dir/tests/cache_fusion.cu.o
+[ 37%] Building CUDA object CMakeFiles/cache_fusion.dir/engine/kernels.cu.o
+[ 41%] Building CUDA object CMakeFiles/attention_demo.dir/engine/kernels.cu.o
+[ 45%] Building CUDA object CMakeFiles/inference_engine.dir/engine/kernels.cu.o
+[ 50%] Building CUDA object CMakeFiles/kernel_bench.dir/engine/kernels.cu.o
+[ 54%] Linking CUDA executable cache_fusion
+[ 58%] Linking CUDA executable attention_demo
+[ 58%] Built target cache_fusion
+[ 62%] Building CUDA object CMakeFiles/kernel_bench.dir/engine/gemm.cu.o
+[ 62%] Built target attention_demo
+[ 66%] Building CUDA object CMakeFiles/inference_engine.dir/engine/gemm.cu.o
+[ 70%] Building CXX object CMakeFiles/runtime_test.dir/tests/runtime_test.cpp.o
+[ 75%] Linking CUDA static library libinference_engine.a
+[ 75%] Built target inference_engine
+[ 83%] Building CXX object CMakeFiles/inference.dir/engine/main.cpp.o
+[ 83%] Building CXX object CMakeFiles/engine_contract.dir/tests/engine_contract.cpp.o
+[ 87%] Linking CUDA executable kernel_bench
+[ 87%] Built target kernel_bench
+[ 91%] Linking CXX executable runtime_test
+[ 91%] Built target runtime_test
+[ 95%] Linking CXX executable engine_contract
+[ 95%] Built target engine_contract
+[100%] Linking CXX executable inference
+[100%] Built target inference

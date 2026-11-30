@@ -1,0 +1,11 @@
+{
+  "status": "failed",
+  "scope": "same GPU/model/workload; optimized preset, continuous batching, fusion toggle only",
+  "engine_sha256": "b53b40484792279bd34198d7423ecbc8b1e6339e9c0ed64016329a84ece21b86",
+  "workload_sha256": "171437f2728889d99312a7d9ea1f41ca80d42605cf5ae785b1c95aa00854a031",
+  "model_path": "/work/11856/tud/vista/models/Llama-3.2-1B-Instruct",
+  "repeats": 5,
+  "by_slots": {},
+  "interpretation": "Ratios and ranges describe these runs; do not infer statistical significance or enable a default from a microbenchmark alone.",
+  "error": "generated tokens differ between paired runs; inspect numerical evidence before reporting performance"
+}

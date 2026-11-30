@@ -1,31 +1,28 @@
-\section{Introduction}
+\section{Summary}
+\label{sec:summary}
+We built a C++/CUDA service that generates text for many requests on one GPU and
+measures how refilling finished requests changes throughput and response time.
+It runs the unchanged BF16 Llama~3.2~1B Instruct model, admits timed requests,
+and supports fixed or continuous batching through the same GPU engine. A browser
+demo replays recorded evidence offline; it is not a live inference server.
 
-A text-generation service answers many users at once. Each new token requires
-reading all of the model's weights from GPU memory, so serving one request at
-a time leaves the GPU's arithmetic mostly idle, while waiting to form a large
-group makes every user wait. Our proposal asked whether continuous batching,
-which replaces each finished request immediately, can raise throughput by at
-least 25\% over fixed batching on the same mixed-length workload while keeping
-the 95th-percentile (p95) request latency within 25\% of fixed batching, with
-at least 16 simultaneous requests and outputs that match a standard library
-within a defined tolerance.
+Our proposal states, word for word:
+\begin{quote}\small\input{generated/proposal-criterion}\end{quote}
+On a Vista NVIDIA GH200 120GB, 64 mixed-length requests on 16 slots generated
+5,571 output tokens. Continuous batching reached 7,404.1 tokens/s against
+4,103.2 for fixed batching, with p95 latency 0.72 versus 1.27 seconds
+(medians of three runs, November~28). The capacity, throughput and latency
+criteria are \textbf{met}. Numerical agreement is \textbf{partly met}:
+all 72 teacher-forced greedy tokens match the FP32 reference, but the original
+fixed logit tolerance against Hugging Face BF16 fails on some steps. We report
+that failure alongside a later FP32 precision characterization, rather than
+relabeling the original numerical criterion as met.
 
-We built the engine and its scheduler (Section~\ref{sec:approach}): two CPU
-threads, a four-operation executor interface between scheduling and GPU work,
-and a CUDA engine for BF16 Llama~3.2~1B with a 16-slot KV cache. Each member
-optimized one part of the GPU path, and every optimization can be switched on
-or off at run time. A single script builds the program, validates every
-variant against PyTorch and Hugging Face, benchmarks a ladder of
-configurations, and profiles the extremes with Nsight Systems and Nsight
-Compute (Section~\ref{sec:evaluation}).
-
-The contributions are:
-\begin{itemize}
-\item A scheduler with fixed and continuous batching over one loop, timed
-arrivals, and batched prefill, tested against a fake executor.
-\item Optimized attention, normalization, projection, and output kernels, each
-kept beside the original and validated against PyTorch.
-\item A measurement path from a serialized naive engine to the fastest
-configuration, with per-operation GPU time, latency distributions, and load
-sweeps, and a characterization of BF16 numerical agreement against FP32.
-\end{itemize}
+The main hardware fact is that the GH200 can process additional decode rows
+at nearly the same step cost. Continuous batching needs fewer steps for the
+same output budget. Faster attention moved the bottleneck to projections.
+A later RoPE/KV-store fusion (November~30) improves component latency by
+1.14--1.38$\times$ across tested shapes/runs, but adds only 0.54\% throughput
+in a controlled fixed-batch full-model test. Continuous-run token variation
+remains unresolved. This distinction between component and whole-engine gains
+is central to our final result.

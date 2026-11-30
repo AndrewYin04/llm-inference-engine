@@ -1,11 +1,11 @@
-\section{Evaluation}
+\section{Performance}
 \label{sec:evaluation}
 
-\subsection{Setup}
+\subsection{Method}
 
 The main results were measured on one \device{} (Hopper, compute capability
-9.0) of TACC Vista, with CUDA 12.5 and GCC 13.2, in two unattended
-\texttt{scripts/run\_suite.sh} jobs: 1177672 for the end-to-end benchmarks,
+9.0) of TACC Vista, with CUDA 12.5 and GCC 13.2, in unattended
+\path{scripts/run_suite.sh} jobs: 1177672 for the end-to-end benchmarks,
 model references, and precision study; 1176854 for kernel
 microbenchmarks and Nsight Compute, with the same kernels; and 1176902 for the
 contracts and sanitizers. To
@@ -17,64 +17,41 @@ projections there on CUDA cores.
 The main workload has \ladderRequests{} requests submitted at once. Prompt
 lengths are drawn from 16--64 tokens (two thirds) and 128--384 tokens; output
 limits from three bands (50\%, 35\%, 15\% of requests). EOS is ignored, so
-every configuration generates exactly the same \ladderOutputTokens{} tokens
-and differences come from scheduling and kernels only. Each run is a fresh
+every configuration generates exactly the same \ladderOutputTokens{} output-token
+budget. This controls stop lengths; it does not guarantee identical token IDs
+or prefill grouping across runs. Each run is a fresh
 process with an in-process warm-up; model loading and warm-up are excluded.
 Throughput is generated tokens per second of wall time; request latency runs
 from arrival to the last token. Medians of \ladderRepeats{} runs are reported;
 repeats of a configuration differed by at most 2.5\%, except one
 request at a time with the optimized engine (5.7\%).
 
-\subsection{Correctness}
-\label{sec:precision}
-
-All original and optimized kernels matched PyTorch within $\pm$0.02: every
-norm, RoPE (factors 8 and 32), activation, and attention case up to 300
-tokens was bit-identical, and 2,048-token attention differed by at most
-$2.4\times10^{-4}$. Tu's model-free fixture checks both attention kernels
-against an independent scalar CPU reference on six batches of 1--16 requests
-and 16--2,047 tokens, and checks all 1\,GiB of the cache for stray writes;
-both kernels passed on both GPUs, and on the GH200 the new kernel was
-41$\times$ faster on the 2,047-token and 16-request cases. ThreadSanitizer found no data race in five runs of the
-scheduler tests, and memcheck, racecheck, and synccheck reported no errors on
-either GPU.
-
-The engine contracts (slot isolation, 16 requests at once, admission during
-decode) and all 16 combinations of attention, norm, and projection modes
-reproduce the original engine's tokens and logits within tolerance, including
-batched prefill, GPU and fused token selection, and CUDA graph replay. On the
-GH200 this needed one change: in one contract comparison and eight mode
-comparisons, two candidate tokens' BF16 logits were equal
-or one BF16 step apart (0.0625 at magnitude 12), and a different summation
-order picked the other one. A comparison now accepts a different token only
-when the reference's logit for the chosen token is within the logit tolerance
-of the reference's maximum, and every variant consumes the reference's tokens
-(teacher forcing), so one near tie cannot change later inputs. Accepted near
-ties are counted and reported; the GTX 1650 Ti had none.
-
-The proposal's whole-model criterion, logits within $\mathrm{rtol}=0.02$ and
-$\mathrm{atol}=0.25$ of Hugging Face BF16, fails on some steps for every BF16
-implementation: on 24 chat prompts with 3 steps each, the original engine had
-59 of 72 steps within it and the optimized engine 54, although every greedy
-token matched. Table~\ref{tab:precision} shows why. Measured against an FP32
-run of the same model, Hugging Face's own BF16 result misses the fixed
-tolerance on more steps (20 of 72) than either engine. All BF16 results
-scatter around FP32 by a few BF16 units in the last place, so a fixed
-tolerance between two of them fails by chance. We therefore adopted a
-criterion that compares like with like: the engine must be at least as close
-to FP32 as Hugging Face BF16, in mean logit error, steps within the fixed
-tolerance, and greedy tokens. Both engines meet it on both GPUs. We defined
-this criterion after the first measurement, so it should be read as a
-characterization, not a pre-registered test.
-
-\begin{table}
-\caption{BF16 implementations against FP32 Hugging Face on the GH200, 72 teacher-forced steps.}
-\label{tab:precision}
-\small
-\resizebox{\columnwidth}{!}{\input{generated/precision}}
+\begin{table}[h]
+\caption{Measurement conditions and source records.}
+\footnotesize
+\begin{tabular}{@{}p{.27\columnwidth}p{0.68\columnwidth}@{}}
+\toprule Item & Value \\
+\midrule
+Machine & Vista Grace CPU + NVIDIA GH200 120GB; main job 1177672, node c642-021. Cache follow-up: job 1182854, c642-001. \\
+Build & C++20, GCC 13.2, CUDA 12.5, Release, sm\_90, line info. No explicit CPU affinity/pinning in the application. \\
+Model / input & BF16 Llama 3.2 1B Instruct, pinned revision in Section~\ref{sec:reproduction}; 64 requests, seed 37, 7,229 prompt and 5,571 output tokens, EOS ignored. \\
+Main repetitions & Ladder: three fresh-process runs/configuration, median. Slot/context/load sweeps: one run/point. Loading/warmup excluded; request time includes queueing, transfers, GPU work and output handling. \\
+Cache experiment & Four model-free processes, 31 paired event samples/case after three warmups; five paired full-model runs/control. Same input, backend and policy within a pair. \\
+Kernel timer & CUDA-event intervals on resident data. Allocation, host transfers, CPU reference and input reset excluded. Sanitizer timings excluded from performance claims. \\
+\bottomrule
+\end{tabular}
 \end{table}
 
-\subsection{Optimization ladder}
+\subsection{Baselines}
+The instructor approved GPU inference baselines and GPU batch-size scaling
+in place of CPU-only inference and CPU thread scaling (confirmed by the team
+November~30). We compare one-request-at-a-time GPU inference, fixed groups
+and continuous admission with identical model/precision/output budgets.
+These are CPU--GPU programs; ``serial'' means one active GPU request, not a
+single-threaded CPU implementation. We make no CPU inference speedup claim.
+
+\subsection{Results}
+
 
 Table~\ref{tab:ladder} adds one change per row, from one request at a time
 with the original engine (\serialTokens{} tokens/s) to every optimization
@@ -85,7 +62,8 @@ fixed batching and with one request at a time.
 
 \begin{table*}
 \caption{Optimization ladder on the \device{}. Each row adds one change to the
-row above; the last five rows are controls. ms/step is GPU time per decode
+row above; the last five rows are controls. GH200, 64 mixed-length requests,
+5,571 output tokens, median of three runs. ms/step is GPU time per decode
 step; Occ. is the mean fraction of slots in use per decode step.}
 \label{tab:ladder}
 \small
@@ -146,10 +124,23 @@ Continuous/fixed p95 latency & \schedOptLatency$\times$ & \msischedOptLatency$\t
 \end{tabular}
 \end{table}
 
-\subsection{Where the time goes}
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{figures/batch-scaling.pdf}
+\caption{Approved scaling substitution: GPU slot count, GH200, optimized engine,
+64 requests/5,571 output tokens, one run per point from the batch
+sweep. Ideal scaling is relative to one slot; it is not a CPU-thread result.}
+\label{fig:batchscaling}
+\end{figure}
+Figure~\ref{fig:batchscaling} shows continuous batching approaching linear
+slot scaling while fixed groups lose capacity to early completions.
+
+\subsection{Analysis}
+
 
 \begin{table}
-\caption{GPU time per decode step by operation, continuous batching, GH200.}
+\caption{GPU time per decode step by operation, continuous batching, GH200.
+One instrumented 64-request run/configuration, graphs disabled; values rounded
+to 0.01 ms, so 0.00 does not mean zero work.}
 \label{tab:ops}
 \small
 \input{generated/ops}
@@ -163,33 +154,24 @@ take 1.09\,ms (55\%). The output projection over the 128,256-token vocabulary
 and the argmax take 0.21\,ms. By Amdahl's law, removing everything except
 projections and output would gain at most 1.5$\times$.
 
-\begin{table}
-\caption{Attention kernel time on the GH200, one layer, original against optimized.}
-\label{tab:attention}
-\small
-\resizebox{\columnwidth}{!}{\input{generated/attention}}
-\end{table}
 
-Table~\ref{tab:attention} shows the attention kernel alone: the new kernel is
+
+The committed kernel microbenchmarks show attention alone: the new kernel is
 15--42$\times$ faster in decode and 7--11$\times$ in prefill, and the gain
 grows with context. Nsight Compute explains it for the profiled 16-row decode
 case: the original kernel launches 512 blocks of 64 threads, one per (row, query
-head), keeps 12\% of the possible warps active, and reaches 10\% of SM
-throughput, because each block walks the context serially with two barriers
-per token. The new kernel runs one block per (row, key/value head), so the
+head), keeps 12\% of possible warps active, and reaches 10\% of peak sustained
+SM throughput in Nsight Compute. Each block serializes context traversal with
+repeated barriers, supporting the low-utilization diagnosis. The new kernel runs one block per (row, key/value head), so the
 four query heads of a group share each key and value read, and parallelizes
 the scores over tokens; it takes 42.5\,$\mu$s instead of 1,509.
 
-\begin{table}
-\caption{One layer's projections ($\mu$s) on the GH200 by backend and batch rows.}
-\label{tab:projections}
-\small
-\resizebox{\columnwidth}{!}{\input{generated/projections}}
-\end{table}
 
-Table~\ref{tab:projections} compares projection backends. With BF16 tensor
-cores, cuBLASLt reads the weights at 1.9--2.1\,TB/s for 1--16 rows and its
-time barely changes with rows, which is why extra rows in a decode step are
+
+The projection microbenchmarks compare backends. With BF16 tensor
+cores, cuBLASLt reaches an effective weight-byte rate of 1.9--2.1\,TB/s for 1--16 rows and its
+time barely changes with rows. This byte-count/time estimate is not measured
+DRAM bandwidth. It explains why extra rows in a decode step are
 nearly free. Our custom kernel is fastest for one row but 4$\times$ slower at
 16, since it streams each weight row once per warp with CUDA-core arithmetic.
 On the GTX 1650 Ti the same kernel was 5.6$\times$ faster than cuBLAS at 2--8
@@ -197,7 +179,7 @@ rows. The fused output kernel lost for a similar reason: its final reduction
 over the partial results of 528 blocks runs in one block (377\,$\mu$s), while cuBLAS plus a
 separate argmax take 152 + 59\,$\mu$s.
 
-\subsection{Load and latency}
+\subsubsection{Load and latency}
 
 \begin{figure}
 \begin{tikzpicture}
@@ -211,7 +193,8 @@ separate argmax take 152 + 59\,$\mu$s.
 \legend{fixed p95 latency, continuous p95 latency, fixed p95 TTFT, continuous p95 TTFT}
 \end{axis}
 \end{tikzpicture}
-\caption{Latency against Poisson arrival rate, optimized engine, GH200. Load
+\caption{Latency against Poisson arrival rate, optimized engine, GH200; 64 requests,
+one run/point. Load
 1.0 is the throughput measured with all requests submitted at once.}
 \label{fig:load}
 \end{figure}
@@ -228,21 +211,103 @@ at load 1.5.
 Decode cost also depends on context length. With 16 requests whose contexts
 grew to 576--1,024 tokens, the original attention kernel's decode step grew
 from 7.0 to 16.9\,ms, while the new kernel's stayed at 1.5--1.7\,ms
-(Table~\ref{tab:context}).
+(Figure~\ref{fig:contextscaling}).
 
-\begin{table}
-\caption{Decode GPU time per step as context grows, 16 requests, GH200, optimized engine except attention.}
-\label{tab:context}
-\small
-\input{generated/context}
-\end{table}
 
-\subsection{Limitations}
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{figures/context-scaling.pdf}
+\caption{Problem-size sweep on GH200: 16 requests, 512 generated tokens each,
+one run per point, CUDA-event mean per decode step. Only attention changes;
+prompt plus output budgets are 576/768/1,024 tokens; the last generated token
+is not yet cached. Source: job 1177672 context sweep.}
+\label{fig:contextscaling}
+\end{figure}
+Figure~\ref{fig:contextscaling} shows the original attention cost growing
+with context, while optimized attention keeps full decode-step time nearly flat.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{figures/phase-accounting.pdf}
+\caption{GH200 end-to-end accounting for 64 requests/5,571 output tokens.
+One representative median-elapsed run from each three-run configuration,
+job 1177672. The GPU forward span includes transfers and launch gaps; host
+overhead is executor wall time minus that span. These are disjoint accounting
+terms, not separate measured copy/kernel activity durations.}
+\label{fig:phases}
+\end{figure}
+Figure~\ref{fig:phases} explains the CPU-side improvement: GPU token selection
+and graphs shrink host executor overhead from roughly 0.75 seconds to 5 ms
+on this workload. The optimized CUDA-event span covers about 99\% of wall
+time; that is not 99\% arithmetic utilization. We did not collect CPU perf
+counters, and cannot infer a CPU scaling ceiling from these two threads.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{figures/nsight-phases.pdf}
+\caption{GH200 Nsight Systems trace, last packed prefill and next two decode calls of one 24-request,
+455-output-token profiling run (job 1177672). This profiled control uses custom
+GEMM and fused output, not the headline preset. Direct H2D/D2H intervals and CPU waits accompany kernels; graph replay is
+recorded as an aggregate span, without per-node copy/kernel details.}
+\label{fig:timeline}
+\end{figure}
+Figure~\ref{fig:timeline} separates measured direct-copy activity from
+direct kernels and CPU waits; graph internals are not separately recorded. GPU copies/kernels serialize on one stream; scheduler waits cover
+GPU execution. The input reader can overlap, but its exclusive CPU work and
+overlap fraction were not instrumented. We do not add overlapping CPU/GPU
+activity durations to infer wall time.
+
+\subsection{One optimization, start to finish}
+Attention was the main measured bottleneck: 7.20 of 9.3 ms per original
+instrumented decode step. Nsight Compute showed low active-warps and SM
+throughput with serialized context traversal. Grouping four query heads per
+KV head, parallelizing scores and reusing stored probabilities reduced
+attention to 0.32 ms/step in the per-operation profile. The optimization
+ladder improved full-engine throughput by about 3.7$\times$ at that step.
+The follow-up profile identifies projections at 55\% and attention at 16\%
+of decode GPU time: the bottleneck moved. Those operation timings disable
+graph replay and should not be equated with the 1.5 ms graphed headline step.
+
+\paragraph{A bounded cache extension with limited overall impact.}
+RoPE and KV append still used separate launches. Tu's optional fused kernel
+stores the same rounded rotated K directly to the cache while retaining
+Q/K outputs and copying V. Four GH200 runs compare six shapes with 31 paired
+samples each (three warmups, alternating AB/BA). At 16 decode rows/factor 8,
+the first run falls from 6.016 to 4.544 microseconds/layer; the median
+speedup across four runs is 1.358$\times$. Figure~\ref{fig:cachefusion} shows
+the full range. Component outputs are byte-identical and the focused checks
+and sanitizers pass.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{figures/cache-fusion.pdf}
+\caption{RoPE/KV-store fusion on GH200, one layer. Bar: median of four
+per-process latency ratios; whiskers: min--max. D labels decode rows, P labels
+packed prompt tokens; f is RoPE factor. Each process has 31 samples/variant.}
+\label{fig:cachefusion}
+\end{figure}
+
+In the five-pair fixed 16-slot control, 64 requests produce the same 5,571
+tokens with cuBLAS fused projections and CUDA graphs. Throughput changes
+from 3,897.59 [3,896.85--3,900.56] to 3,918.50 [3,915.98--3,920.21] tokens/s
+(median [range]), or 0.54\%. p95 latency changes from 1,342.34 to
+1,335.18 ms. Exact tokens and prefill groups match across all ten runs.
+The component gain affects a small fraction of inference; projections and
+other layers still dominate. We have no new Nsight profile establishing a
+bottleneck shift for this small extension.
+
+Continuous controls with the same projection backend complete five pairs at
+one and four slots, with throughput ratios 1.0048 and 0.9884 respectively.
+The four-slot ranges overlap. The 16-slot run fails exact tokens for one
+request and uses different prefill groups (50 versus 49). The original
+cuBLASLt-preset experiment also fails token equality. We retain both failed
+experiments; no consistent continuous-batching gain from fusion is established.
+The optimized preset therefore leaves this extension disabled.
+
+\paragraph{Remaining limits.}
 
 Prefill is serial with decode: an admission pauses every running request,
 which mixed prefill/decode steps~\cite{sarathi} would avoid. The KV cache
 reserves 2,048 tokens per slot, limiting the engine to 16 requests even when
 they are short. The attention kernel does not split long contexts across
 blocks, and decode-sized kernels launch fewer blocks than the GH200 has SMs
-(132), so small batches leave most of the GPU idle. Each configuration ran 3
-times on one node; we report medians without confidence intervals.
+(132), so small batches leave most of the GPU idle. The main suite uses three repeats/configuration on one node; the cache
+follow-up uses the separately stated four/five-repeat protocols. We report
+ranges for the new control, not confidence intervals across allocations.

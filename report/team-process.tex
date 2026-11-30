@@ -1,0 +1,87 @@
+\section{Team and process}
+\label{sec:team}
+\subsection{Who owned what}
+The team confirmed the proposal's division of responsibility. Evidence below
+identifies owned deliverables; shared implementation and AI-assisted commits
+make Git authorship an incomplete account of individual work.
+\begin{table*}[t]
+\caption{Owned areas and concrete repository evidence.}
+\footnotesize
+\begin{tabular}{@{}p{.22\textwidth}p{.38\textwidth}p{0.35\textwidth}@{}}
+\toprule Member (EID) & Owned & Evidence \\
+\midrule
+Tu Duong (qd867) & Decode attention/KV-cache correctness and optimization; model-free fixtures; RoPE/cache fusion and its limits & \texttt{tests/attention\_demo.cu}, \texttt{tests/cache\_fusion.cu}, \texttt{python/cache\_experiment.py}; commits \texttt{3e9f7cd}, \texttt{24cc585}; Nov.~30 evidence. \\
+Aaron Cheng (ahc993) & Norm, RoPE, residual and activation kernels; build and QA infrastructure & \texttt{engine/kernels.cu}; baseline commits \texttt{37aa65f}/\texttt{8ce291e}; sanitizer CI \texttt{6df8583}, PR~9. \\
+Andrew (Tzu Chu) Yin (ay7768) & Scheduler, packing, concurrency coordination, streams, graphs and end-to-end evaluation & \texttt{engine/runtime.cpp}, \texttt{engine/engine.cu}, \texttt{python/bench\_suite.py}; PR~3 and PR~4; GPU optimization integration \texttt{5358569}. \\
+Syed Rayaan Hasan (srh3787) & Projections/output optimization, numerical validation, model integration and Vista checks & \texttt{engine/gemm.cu}, \texttt{python/reference.py}, \texttt{python/precision\_study.py}; RoPE correction \texttt{c411fce}; Nov.~10 Vista evidence. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Roles}
+Every member appears in the four course roles: Technical Lead / Architect,
+Project Manager, Concurrency Specialist / Performance Engineer, and Software
+Engineer / QA Lead. The tables use shorter role labels and connect the work
+to artifacts rather than private meeting attendance.
+\newcommand{\roletable}[2]{\par\noindent\begin{minipage}{\columnwidth}\paragraph{#1}\begin{center}\footnotesize
+\begin{tabular}{@{}p{.25\columnwidth}p{0.70\columnwidth}@{}}\toprule
+Role & Contribution and evidence \\\midrule #2 \bottomrule\end{tabular}\end{center}\end{minipage}\par\medskip}
+\roletable{Tu Duong (qd867)}{
+Architect & Defined cache input/layout/lifetime checks in \texttt{docs/tu-attention-plan.md}; retained separate/fused paths. \\
+Project manager & Set up shared Vista storage and checkpoint demonstration; organized the bounded Nov.~30 validation sequence (shared-workspace guide and evidence records). \\
+Concurrency / performance & Stale-tail isolation, graph-toggle checks, paired fusion timings and failed-run diagnostics (\texttt{cache\_fusion}, \texttt{cache\_experiment.py}). \\
+Engineer / QA & Independent scalar fixture, full-cache checks and sanitizer artifacts (\texttt{tests/attention\_fixture.h}, Nov.~30 logs). \\
+}
+\roletable{Aaron Cheng (ahc993)}{
+Architect & Owned normalization/RoPE/residual interfaces and the baseline CUDA operation boundaries (\texttt{kernels.cuh}, baseline source). \\
+Project manager & Established a repeatable concurrency integration gate (PR~9, five-repeat TSAN workflow). \\
+Concurrency / performance & Owned fused/vectorized elementwise kernels and launch/occupancy evaluation (\texttt{kernels.cu}, generated elementwise measurements). \\
+Engineer / QA & Baseline infrastructure, tests/build integration and sanitizer CI (\texttt{CMakeLists.txt}, \texttt{6df8583}). \\
+}
+\roletable{Andrew (Tzu Chu) Yin (ay7768)}{
+Architect & Executor boundary, fixed/continuous admission and stream/graph ownership (\texttt{runtime.cpp}, \texttt{engine.cu}). \\
+Project manager & Integrated feature branches and retained reproducible suites/evidence; eight explicit PR merges are visible through PR~9. \\
+Concurrency / performance & Queue coordination, pinned packing, CUDA graphs, latency/throughput sweeps (runtime tests and benchmark suite). \\
+Engineer / QA & Fake-executor contracts, mode matrix, instrumentation, generated report tables and demo integration. \\
+}
+\roletable{Syed Rayaan Hasan (srh3787)}{
+Architect & Owned projection/output interfaces and model/reference integration (\texttt{gemm.cu}, loader/reference path). \\
+Project manager & Staged and retained Vista validation experiments, including failed longer-prompt checks (Nov.~10 records). \\
+Concurrency / performance & Owned matrix/output comparisons and precision analysis (generated projection tables, \texttt{precision\_study.py}). \\
+Engineer / QA & Corrected model RoPE configuration and ran numerical/model checks (\texttt{c411fce}, Vista validation evidence). \\
+}
+
+\subsection{How we worked}
+The visible history contains eight explicit merged pull requests (1 and
+3--9); it does not establish the state of PR~2 or private review discussions.
+Merge authors are recorded, but we do not infer independent approvals from
+those authors. GitHub Actions runs CPU contracts and a five-repeat Linux
+TSAN job on pushes/PRs. CUDA checks require separate GPU allocations and
+committed artifacts. Proposal milestones and Markdown plans tracked scope;
+no maintained issue-board or milestone audit is recorded. Late cache work
+uses a feature branch with direct experiment/documentation commits rather
+than claiming every change had formal PR review.
+
+\subsection{Retrospective}
+The executor boundary let scheduler tests proceed without weights; component
+fixtures let cache work proceed while model access was pending. Retaining
+original kernels made both correctness comparisons and optimization ladders
+possible. We should keep those practices.
+
+The most costly mistakes were treating model access and GPU availability as
+late setup tasks, relying on unstable branch names in runbooks, and assuming
+that equal requested token counts implied identical numerical work. On the
+next project we would obtain model access at kickoff, pin model/source hashes
+for every run, and agree on the cache lifetime contract before kernel work.
+For numerical experiments we would record admission/prefill shapes, replay a
+fixed schedule when isolating kernels, and use teacher-forced logits before
+interpreting a free-generation mismatch. We would also require one named
+reviewer per owned change and record four-role contributions while the work
+happens, rather than reconstructing them at submission. The small cache
+fusion benefit illustrates why an optimization should remain optional when
+its component gain does not consistently improve the actual service.
+
+\paragraph{AI assistance.} OpenAI Codex and Anthropic Claude Code assisted
+implementation, tests, analysis and writing. \texttt{AI\_LOG.md} records the
+assistance and distinguishes generated code from GPU runs performed by the
+team. Each member remains responsible for understanding their owned code.

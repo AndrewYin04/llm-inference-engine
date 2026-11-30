@@ -49,8 +49,8 @@ PyTorch, and 2,048-token attention within 2.4e-4.
 ## Checks
 
 - `engine_contract --modes`: all 16 attention/norm/projection combinations
-  against the original engine (tokens equal, logits within `rtol=0.02,
-  atol=0.25`), each with batched prefill, GPU and fused selection, and graph
+  against the original engine under teacher forcing (logits within `rtol=0.02,
+  atol=0.25`; near-tie token differences explicitly logged), each with batched prefill, GPU and fused selection, and graph
   capture and replay.
 - `kernel_bench --output FILE`: times each original kernel against its
   replacement over decode and prefill shapes and checks that they agree.
@@ -58,3 +58,24 @@ PyTorch, and 2,048-token attention within 2.4e-4.
   compute-sanitizer and Nsight Compute.
 - `python/bench_suite.py`: the end-to-end ladder and sweeps; see the
   [Vista runbook](vista-runbook.md).
+
+## Optional November 30 cache fusion
+
+Implementation: `feature/tu-cache-followup`, candidate tag `final-review-20261130`.
+The report and evidence are published on `main`; the experimental engine changes
+remain on that feature branch for separate integration review.
+
+`--fused-rope-cache` combines Q/K RoPE and cache append in one launch, retaining
+in-place Q/K and the same BF16 rounding. It is independent of `--fused-norm`
+and remains **off in the optimized preset**. The engine invalidates cached
+graphs when the flag changes. With operation timing, combined work appears
+under `rope`, with no separate `kv_store` launch.
+
+Reviewed GH200 evidence shows 1.14–1.38x component speedup across the tested
+shapes/runs, passing model-backed reuse/graph checks with logged near ties,
+and clean sanitizers. A five-pair fixed 16-slot control with cuBLAS fused
+projections gives only 0.54% higher throughput; continuous comparisons show
+no consistent benefit and retain unresolved token differences with differing
+prefill groups. These are separate experiments from the original ladder.
+See the [model-backed record](validation-results/vista-cache-model-20261130/README.md)
+and [component record](validation-results/vista-cache-fusion-20261130/README.md).

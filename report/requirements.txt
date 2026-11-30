@@ -1,0 +1,2 @@
+# Needed only to regenerate the committed vector figures.
+matplotlib>=3.10,<4

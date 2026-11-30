@@ -1,0 +1,87 @@
+\section{Correctness}
+\label{sec:precision}
+
+Original and optimized kernels passed PyTorch comparisons at
+$\mathrm{rtol}=0.02,\ \mathrm{atol}=0.02$: every
+norm, RoPE (factors 8 and 32), activation, and attention case up to 300
+tokens was bit-identical, and 2,048-token attention differed by at most
+$2.4\times10^{-4}$. Tu's model-free fixture checks both attention kernels
+against an independent scalar CPU reference on six batches of 1--16 requests
+and 16--2,047 tokens, and checks all 1\,GiB of the cache for stray writes;
+both kernels passed on both GPUs, and on the GH200 the new kernel was
+41$\times$ faster on the 2,047-token and 16-request cases. ThreadSanitizer found no data race in five runs of the
+scheduler tests, and memcheck, racecheck, and synccheck reported no errors on
+either GPU.
+
+The engine contracts (slot isolation, 16 requests at once, admission during
+decode) and all 16 combinations of attention, norm, and projection modes
+compare logits within tolerance and reproduce tokens except explicitly accepted near ties, including
+batched prefill, GPU and fused token selection, and CUDA graph replay. On the
+GH200 this needed one change: in one contract comparison and eight mode
+comparisons, two candidate tokens' BF16 logits were equal
+or one BF16 step apart (0.0625 at magnitude 12), and a different summation
+order picked the other one. A comparison now accepts a different token only
+when the reference's logit for the chosen token is within the logit tolerance
+of the reference's maximum, and every variant consumes the reference's tokens
+(teacher forcing), so one near tie cannot change later inputs. Accepted near
+ties are counted and reported; the GTX 1650 Ti had none.
+
+The proposal's whole-model criterion, logits within $\mathrm{rtol}=0.02$ and
+$\mathrm{atol}=0.25$ of Hugging Face BF16, fails on some steps for every BF16
+implementation: on 24 chat prompts with 3 steps each, the original engine had
+59 of 72 steps within it and the optimized engine 54, although every greedy
+token matched. Table~\ref{tab:precision} shows why. Measured against an FP32
+run of the same model, Hugging Face's own BF16 result misses the fixed
+tolerance on more steps (20 of 72) than either engine. The observed BF16 differences are consistent with summation-order effects,
+but that does not prove every failed comparison harmless. We therefore added
+a separate characterization: the engine must be at least as close
+to FP32 as Hugging Face BF16, in mean logit error, steps within the fixed
+tolerance, and greedy tokens. Both engines meet it on both GPUs. We defined
+this criterion after the first measurement, so it should be read as a
+characterization, not a pre-registered test.
+
+\begin{table}
+\caption{BF16 implementations against FP32 Hugging Face on the GH200, 72 teacher-forced steps.}
+\label{tab:precision}
+\small
+\resizebox{\columnwidth}{!}{\input{generated/precision}}
+\end{table}
+
+
+\paragraph{Tests and CI.} CPU CTest runs the scheduler contracts, scalar attention
+fixture and Python contracts. On pushes and pull requests, GitHub Actions runs
+those tests without CUDA, plus the runtime test five times under Clang~18
+ThreadSanitizer on Ubuntu~24.04. CI does not run GPU tests. On November~30,
+Tu's complete Release CUDA build and all three CTest suites passed on GH200;
+both original/fast attention fixtures passed again against the scalar CPU
+reference. Reproduction commands appear in Section~\ref{sec:reproduction}.
+
+\begin{table}[h]
+\caption{Concurrency checks. Counts describe exercised cases, not all possible inputs.}
+\footnotesize
+\begin{tabular}{@{}p{.25\columnwidth}p{0.70\columnwidth}@{}}
+\toprule Tool / machine & Input and recorded result \\
+\midrule
+ThreadSanitizer / MSI Linux CPU & Queue/scheduler contracts, five repeats: no races. Ubuntu CI now repeats the same target five times. \\
+Memcheck / Vista GH200 & Full-engine contracts (job 1176902) and Nov.~30 cache reuse/graphs: zero errors. \\
+Racecheck + synccheck / GH200 & All kernel variants in job 1176902; Nov.~30 six-case fusion and four-case stale-tail tests: zero errors/warnings. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{New cache checks.} The fusion fixture requires byte-identical
+QKV (including row padding), every cache element and attention outputs across
+six cases. The stale-tail test compares a clean cache with finite stale
+contents for four attention/fusion combinations, with packed prefill and
+three reordered appends. A negative control verifies old tails remain present.
+Model-backed tests reuse a slot containing 513 consumed tokens for a four-token
+prompt beside a live request, then test graph capture/replay and fusion
+switching. All pass on GH200; the model tests log eight accepted near ties,
+including with fusion disabled. Model-backed memcheck reports zero errors.
+
+\paragraph{Known limitation.} Exact full-model token equivalence across all
+continuous benchmark repeats is not established. At 16 slots, request~47
+differs at its fifth output token in one fused run. Its prefill group differs
+between those runs; the numerical cause remains unresolved. We preserve the
+failed artifacts and do not report that sweep as passing. The fixed-policy
+control has identical prefill groups and tokens in all ten runs.

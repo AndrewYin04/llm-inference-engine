@@ -1,11 +1,16 @@
-paper.pdf: *.tex generated/*
-	pdflatex paper
-	bibtex paper
-	pdflatex paper
-	pdflatex paper
+# Both sources use XeTeX-compatible packages; Tectonic also handles bibliography passes.
+LATEX ?= tectonic
+.PHONY: all clean figures
+all: paper.pdf slides.pdf
 
-slides.pdf: slides.tex generated/*
-	pdflatex slides
+paper.pdf: paper.tex *.tex generated/* figures/*.pdf
+	$(LATEX) --keep-logs paper.tex
+
+slides.pdf: slides.tex generated/* figures/*.pdf
+	$(LATEX) --keep-logs slides.tex
+
+figures:
+	cd .. && python3 python/report_cache_results.py
 
 clean:
-	rm -f *.log *.aux *.dvi *.blg *.bbl *.out *.nav *.snm *.toc
+	rm -f *.log *.aux *.dvi *.blg *.bbl *.out *.nav *.snm *.toc *.xdv

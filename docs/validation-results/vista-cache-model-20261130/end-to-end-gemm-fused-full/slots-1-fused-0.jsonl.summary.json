@@ -1,0 +1,69 @@
+{
+  "batch_size": 1,
+  "batch_timeout_ms": null,
+  "decode_ms": 7301.7394849999855,
+  "decode_steps": 5507,
+  "device": "NVIDIA GH200 120GB",
+  "elapsed_ms": 7444.87671,
+  "engine": {
+    "attention": "fast",
+    "cuda_graphs": true,
+    "fused_norm": true,
+    "fused_rope_cache": true,
+    "gemm": "fused",
+    "op_timing": false,
+    "output": "gpu"
+  },
+  "executor_busy_fraction": 0.9991908086279089,
+  "executor_idle_ms": 6.024330000013833,
+  "gpu_busy_ms": 7387.045948982239,
+  "gpu_decode": {
+    "calls": 5507,
+    "gpu_ms": 7250.806332826614,
+    "op_ms": {},
+    "rows": 5507
+  },
+  "gpu_prefill": {
+    "calls": 64,
+    "gpu_ms": 136.2396161556244,
+    "op_ms": {},
+    "rows": 7229
+  },
+  "host_overhead_ms": 51.806431017746945,
+  "ignore_eos": true,
+  "load_ms": 315.592072,
+  "mean_decode_batch": 1.0,
+  "model_dir": "/work/11856/tud/vista/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 5571,
+  "p95_total_ms": 6948.710308,
+  "prefill": "batched",
+  "prefill_calls": 64,
+  "prefill_ms": 137.11289500000004,
+  "queue_ms": {
+    "max": 7303.647178,
+    "mean": 3655.68233740625,
+    "p50": 3634.974143,
+    "p95": 6874.324773,
+    "p99": 7303.647178
+  },
+  "requests": 64,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 1.0,
+  "status": "completed",
+  "tokens_per_second": 748.2998331613742,
+  "total_ms": {
+    "max": 7444.85671,
+    "mean": 3771.957804406249,
+    "p50": 3763.076486,
+    "p95": 6948.710308,
+    "p99": 7444.85671
+  },
+  "ttft_ms": {
+    "max": 7305.381436,
+    "mean": 3657.824726390625,
+    "p50": 3636.624113,
+    "p95": 6877.138734,
+    "p99": 7305.381436
+  },
+  "warmup_ms": 51.171774
+}

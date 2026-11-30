@@ -1,0 +1,21 @@
+========= COMPUTE-SANITIZER
+passed long-to-short cache reuse attention=naive fusion=0 batched_prefill=0
+near tie accepted: long-to-short prefill (token 198 instead of 1022; expected logits 12.062500 vs 12.000000)
+near tie accepted: short request after long history (token 10278 instead of 4363; expected logits 12.250000 vs 12.250000)
+passed long-to-short cache reuse attention=naive fusion=0 batched_prefill=1
+passed long-to-short cache reuse attention=naive fusion=1 batched_prefill=0
+near tie accepted: long-to-short prefill (token 198 instead of 1022; expected logits 12.062500 vs 12.000000)
+near tie accepted: short request after long history (token 10278 instead of 4363; expected logits 12.250000 vs 12.250000)
+passed long-to-short cache reuse attention=naive fusion=1 batched_prefill=1
+passed long-to-short cache reuse attention=fast fusion=0 batched_prefill=0
+near tie accepted: long-to-short prefill (token 198 instead of 1022; expected logits 12.062500 vs 12.000000)
+near tie accepted: short request after long history (token 10278 instead of 4363; expected logits 12.250000 vs 12.250000)
+passed long-to-short cache reuse attention=fast fusion=0 batched_prefill=1
+passed long-to-short cache reuse attention=fast fusion=1 batched_prefill=0
+near tie accepted: long-to-short prefill (token 198 instead of 1022; expected logits 12.062500 vs 12.000000)
+near tie accepted: short request after long history (token 10278 instead of 4363; expected logits 12.250000 vs 12.250000)
+passed long-to-short cache reuse attention=fast fusion=1 batched_prefill=1
+passed cache fusion graph capture, replay and option switching
+near ties accepted: 8
+{"status":"passed"}
+========= ERROR SUMMARY: 0 errors
