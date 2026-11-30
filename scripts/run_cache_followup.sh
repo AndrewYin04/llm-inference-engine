@@ -51,6 +51,13 @@ for tool in memcheck racecheck synccheck; do
         ./build-cache-followup/cache_fusion --iterations 1 --output "$OUT/fusion-$tool.json" \
         > "$OUT/$tool.log" 2>&1
 done
+echo 'Running model-free stale-tail isolation'
+./build-cache-followup/cache_fusion --reuse-only --output "$OUT/stale-tail.json" > "$OUT/stale-tail.log" 2>&1
+for tool in memcheck racecheck synccheck; do
+    "$SANITIZER" --tool "$tool" --error-exitcode 1 \
+        ./build-cache-followup/cache_fusion --reuse-only --output "$OUT/stale-tail-$tool.json" \
+        > "$OUT/stale-tail-$tool.log" 2>&1
+done
 echo 'Running existing contracts and new long-to-short reuse/graph checks'
 ./build-cache-followup/engine_contract --model "$MODEL_DIR" --contracts --cache-contracts \
     > "$OUT/cache-contracts.log" 2>&1

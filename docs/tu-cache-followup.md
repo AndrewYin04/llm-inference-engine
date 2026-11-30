@@ -95,3 +95,16 @@ For long queue waits, submit the existing batch wrapper only after adapting it t
 Keep a correct but slower fusion disabled. Require byte checks, model contracts, graph switching and sanitizers to pass before considering it. Inspect the 1/4/16-slot end-to-end medians and ranges alongside the microbenchmark; overlapping ranges or inconsistent gains need more repetitions. A kernel launch saved does not guarantee an improvement when graph replay already reduces host launch overhead. Retain the baseline and record regressions as results.
 
 Do not merge or revise the report's performance claims until the new GPU artifacts have been reviewed. Capacity accounting and a documented negative fusion result are still valid outcomes for Tu's caching work.
+
+## Work while checkpoint access is pending
+
+`cache_fusion --reuse-only` needs no weights. It compares a clean cache with a cache filled with finite nonzero stale values. New request prefixes (4, 17, 33 tokens in permuted slots 8, 3, 13) are overwritten, followed by packed causal attention and three reordered decode appends. It checks both original/fast attention and separate/fused RoPE/cache updates (four combinations), independently checks appended K/V at host-computed addresses, and requires byte-identical finite attention outputs. A final negative control verifies an old tail is still distinct, ruling out accidental clearing as the reason outputs agree.
+
+This simulates reuse at the kernel level. It does not exercise `Engine::release`, request-to-slot assignment, model logits or CUDA graphs; those remain model-backed checks.
+
+```sh
+./build-cache-followup/cache_fusion --reuse-only --output "$RUN_DIR/stale-tail.json" \
+  > "$RUN_DIR/stale-tail.log" 2>&1
+```
+
+After it passes, run the same `--reuse-only` command under memcheck, racecheck and synccheck with separate report/log filenames. The original six-case timed experiment is unchanged. Repeat its unsanitized measurements in fresh processes if allocation time permits, retaining every run rather than selecting the best one. These repetitions characterize component timing stability, not full-model performance.
