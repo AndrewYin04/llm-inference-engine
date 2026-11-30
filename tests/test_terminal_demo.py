@@ -63,9 +63,11 @@ with output.open('w') as stream, Path(value('--stream')).open('w') as tokens:
             if index == 1 and position == 3 and os.environ.get('DEMO_TEST_FAIL'): sys.exit(3)
             hold = os.environ.get('DEMO_TEST_HOLD')
             hold_at = len(output_tokens) if hold == 'tail' else 6
-            if index == 0 and hold in ('prefix', 'tail') and position + 1 == hold_at:
+            if index == 0 and hold in ('prefix', 'tail') and (position + 1 == hold_at or hold == 'tail' and position == 5):
+                release = Path(os.environ['DEMO_TEST_RELEASE'])
+                if hold == 'tail' and position == 5: release = release.with_name('continue-prefix')
                 deadline = time.monotonic() + 10
-                while not Path(os.environ['DEMO_TEST_RELEASE']).exists():
+                while not release.exists():
                     if time.monotonic() > deadline: sys.exit(4)
                     time.sleep(0.02)
         row = dict(id=request_id, output_tokens=output_tokens,
@@ -159,6 +161,12 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                 self.assertFalse((output / "answer-44.json").exists())
                 requests = json.loads((output / "requests.json").read_text())
                 self.assertEqual([row["max_new_tokens"] for row in requests], [limit] * 4)
+                self.wait_for(lambda: f"6/{limit} tokens" in self.rendered(output, 4))
+                progress = self.rendered(output, 4)
+                self.assertIn("SERVICING", progress)
+                self.assertEqual(progress.count(f"0/{limit} tokens"), 3)
+                self.assertIn("█", progress)
+                self.assertIn("░", progress)
                 self.release.touch()
                 transcript, _ = process.communicate(timeout=15)
                 self.assertEqual(process.returncode, 0, transcript)
@@ -184,6 +192,11 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                     self.assertIn(f"Finished {100 + request_id:.1f} ms after run start", rows)
                     self.assertEqual([row for row in rows if row.startswith("answer")], [f"answer {request_id}"])
                     self.assertEqual(rows.count(f"Full text: answer-{request_id}.json"), 1)
+                self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 4)
+                progress = self.rendered(output, 4)
+                self.assertEqual(progress.count(f"9/{limit} tokens"), 4)
+                self.assertNotIn(f"{limit}/{limit}", progress)
+                self.assertIn("░", progress)
 
     def test_scheduler_strip_shows_admission_before_tokens_and_completion(self):
         self.env["DEMO_TEST_HOLD"] = "admission"
@@ -211,6 +224,9 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                 self.assertIn(f"Prompt {request_id}", screen)
             self.assertEqual(screen.count("SERVICING"), 1)
             self.assertEqual(screen.count("QUEUED"), 3)
+            self.assertEqual(screen.count("0/512 tokens"), 4)
+            self.assertNotIn("█", screen)
+            self.assertIn("░", screen)
             colors = self.rendered(output, 4, colored=True)
             self.assertRegex(colors, r"\x1b\[(?:\d+;)*36m")
             self.assertRegex(colors, r"\x1b\[(?:\d+;)*33m")
@@ -225,6 +241,10 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         self.env.update(DEMO_TEST_LONG="1", DEMO_TEST_HOLD="tail")
         output = self.root / "scroll"
         process = self.start("continuous", output)
+        self.wait_for(lambda: "6/512 tokens" in self.rendered(output, 4))
+        early = self.rendered(output, 4)
+        self.assertIn("SERVICING", early)
+        self.release.with_name("continue-prefix").touch()
         self.wait_for(lambda: "End of answer" in self.rendered(output))
         screen = self.rendered(output)
         self.assertIn("Prompt 11", screen)
@@ -236,6 +256,11 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         self.assertIn("Line 00", partial["text"])
         self.assertIn("Line 39", partial["text"])
         self.assertEqual((output / "engine.jsonl").read_text(), "")
+        self.wait_for(lambda: f"{len(partial['output_tokens'])}/512 tokens" in self.rendered(output, 4))
+        progress = self.rendered(output, 4)
+        self.assertIn("SERVICING", progress)
+        self.assertGreater(progress.count("█"), early.count("█"))
+        self.assertIn("░", progress)
         self.release.touch()
         transcript, _ = process.communicate(timeout=15)
         self.assertEqual(process.returncode, 0, transcript)
@@ -268,6 +293,9 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         self.assertEqual(screen.count("DONE"), 1)
         self.assertEqual(screen.count("FAILED"), 3)
         self.assertNotIn("SERVICING", screen)
+        self.assertIn("9/512 tokens", screen)
+        self.assertIn("4/512 tokens", screen)
+        self.assertEqual(screen.count("0/512 tokens"), 2)
         self.assertRegex(self.rendered(output, 4, colored=True), r"\x1b\[(?:\d+;)*31m")
 
     def test_existing_run_is_not_overwritten(self):

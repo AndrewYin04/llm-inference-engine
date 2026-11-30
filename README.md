@@ -18,6 +18,9 @@ to keep the newest text visible. When a request finishes, it shows queue time,
 time to first token, and completion time. A full-width scheduler strip below
 the answers shows each prompt as yellow **QUEUED**, cyan **SERVICING**, or green
 **DONE**. Servicing includes prefill and decode. Failed requests appear red.
+Each prompt has a live progress bar showing generated tokens against its limit.
+An answer that stops early at EOS turns green with its actual count; the bar
+does not estimate time remaining.
 Two active slots leave requests waiting so
 the difference between fixed and continuous admission is visible.
 

@@ -106,10 +106,15 @@ def scheduler_view(directory):
         status = json.loads((directory / "status.json").read_text(encoding="utf-8"))
         size = shutil.get_terminal_size((160, 7))
         states = [status["requests"][str(request["id"])] for request in config["prompts"]]
-        state = (status["status"], states, size)
+        counts = []
+        for request in config["prompts"]:
+            path = directory / f"answer-{request['id']}.json"
+            counts.append(len(json.loads(path.read_text(encoding="utf-8"))["output_tokens"]) if path.exists() else 0)
+        state = (status["status"], states, counts, size)
         if state != shown:
             width = max(1, (size.columns - 11) // 4)
-            prompt_rows = max(0, min(3, size.lines - 4))
+            spacer = size.lines >= 7
+            prompt_rows = max(0, min(3, size.lines - 4 - int(spacer)))
             summary = (f"{config['policy']} | {states.count('servicing')}/{config['batch_size']} servicing | "
                        f"{states.count('queued')} queued | {states.count('done')} done")
             if status["status"] == "waiting":
@@ -117,14 +122,21 @@ def scheduler_view(directory):
             elif status["status"] == "failed":
                 summary += " | Run failed"
             columns = []
-            for request, phase in zip(config["prompts"], states):
+            for request, phase, count in zip(config["prompts"], states, counts):
                 label = f"[{phase.upper()}] R{request['id']}"
                 heading = f"\033[1;{colors[phase]}m{label[:width].ljust(width)}\033[0m"
                 prompt = textwrap.wrap(request["prompt"], width, max_lines=prompt_rows,
                                        placeholder="." * min(3, width)) if prompt_rows else []
-                columns.append([heading] + [line.ljust(width) for line in prompt] + [" " * width] * (prompt_rows - len(prompt)))
-            lines = [summary[:max(1, size.columns - 2)], ""]
-            lines.extend(" | ".join(column[row] for column in columns) for row in range(1 + prompt_rows))
+                limit = request["max_new_tokens"]
+                bar_width = max(1, width - len(f"{limit}/{limit} tokens") - 3)
+                filled = min(bar_width, max(1, count * bar_width // limit)) if count else 0
+                bar = "█" * filled + "░" * (bar_width - filled)
+                progress = f"[{bar}] {count}/{limit} tokens"[:width].ljust(width)
+                progress = f"\033[1;{colors[phase]}m{progress}\033[0m"
+                columns.append([heading] + [line.ljust(width) for line in prompt]
+                               + [" " * width] * (prompt_rows - len(prompt)) + [progress])
+            lines = [summary[:max(1, size.columns - 2)]] + ([""] if spacer else [])
+            lines.extend(" | ".join(column[row] for column in columns) for row in range(2 + prompt_rows))
             print("\033[H" + "\033[K\n".join(lines) + "\033[J", end="", flush=True)
             shown = state
         if status["status"] in ("completed", "failed"):
