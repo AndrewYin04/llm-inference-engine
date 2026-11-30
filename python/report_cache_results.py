@@ -110,7 +110,7 @@ for i,c in enumerate(runs[0]['cases']):
     records.append({'case':f"{'D' if c['phase']=='decode' else 'P'}{c['rows']}-f{int(c['rope_factor'])}",
                     'median':statistics.median(values),'min':min(values),'max':max(values)})
 with (GEN/'cache-fusion.csv').open('w') as f:
-    w=csv.DictWriter(f,fieldnames=list(records[0]));w.writeheader();w.writerows(records)
+    w=csv.DictWriter(f,fieldnames=list(records[0]), lineterminator='\n');w.writeheader();w.writerows(records)
 fig,ax=plt.subplots(figsize=(5.7,2.65))
 y=[r['median'] for r in records]
 ax.bar(range(6),y,color='0.65',edgecolor='black',width=.65,
