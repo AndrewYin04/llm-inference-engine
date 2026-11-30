@@ -113,3 +113,6 @@ optimization ladder, and kernel timings. Claude then regenerated the report
 tables from the GH200 and GTX 1650 Ti results and rewrote the evaluation,
 abstract, conclusion, and slides (restyled after the team's midpoint deck).
 Teammates should review the report's statements about their areas.
+
+
+On November 30, 2026, OpenAI Codex updated stale branch, validation, prefill and ownership documentation at Tu's request. It added `python/cache_budget.py`, standard-library unit tests, and a reproducible logical KV-capacity report derived from the existing GH200 attention fixture (source hash included). The analysis separates live prefixes, inactive slots, active-slot tails, and hypothetical page payload/tails. Paging is not implemented; no new GPU execution, allocator reduction, memory-traffic measurement or speedup is claimed. Seven Python tests, the CPU attention fixture/reference and runtime tests passed locally. The generated JSON was reproduced exactly. Tu supplied `tu@utexas.edu` as the GitHub-linked email; the repository's future commit identity was set to Tu Duong with that email. The team confirmed its existing division of work.

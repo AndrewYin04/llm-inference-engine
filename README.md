@@ -12,7 +12,7 @@ The [Inference Observatory](demo/README.md) replays the measured GH200 fixed and
 
 ## Current implementation status
 
-Continuous batching, the optimized kernels, the benchmark suite, the report, and the GH200 and MSI GPU results are on `feature/continuous-batching`, based on `main`. To run everything on Vista, follow the [Vista runbook](docs/vista-runbook.md). This branch contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed from this branch.
+Continuous batching, the optimized kernels, the benchmark suite, the report, and the GH200 and MSI GPU results are merged into `main`. To run everything on Vista, follow the [Vista runbook](docs/vista-runbook.md). The repository contains an adapted inference engine that loads the supported BF16 Safetensors checkpoint directly. It does not use llama.cpp or GGUF. The old Tiny-vLLM submodule has been removed.
 
 | Component | Present in source | Validation or remaining work |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ On November 27-28, 2026, the combined engine with both schedulers ran end to end
 
 ## Team ownership
 
-These responsibilities come from the committed [proposal](continuous-batching-project-proposal.pdf); this table maps them onto today's files rather than assigning new work. The owners should confirm any later team changes.
+These responsibilities come from the committed [proposal](continuous-batching-project-proposal.pdf); this table maps them onto today's files rather than assigning new work. The team has confirmed this division of responsibility.
 
 | Owner | Responsibility | Starting points |
 | --- | --- | --- |
@@ -52,9 +52,9 @@ These responsibilities come from the committed [proposal](continuous-batching-pr
 
 Baseline code already existing in someone's area does not mean that owner's task is complete. Each owner must understand it, establish correctness, and provide measurements for a bounded change. Coordinate edits because multiple owners share `engine/kernels.cu` and `engine/engine.cu`.
 
-Tu's concrete first task and the attention/cache data layout are described in [Tu's attention and KV-cache work plan](docs/tu-attention-plan.md).
+Tu's completed evidence, cache data layout, and remaining opportunities are described in [Tu's attention and KV-cache work plan](docs/tu-attention-plan.md).
 
-For the progress checkpoint, [Tu's model-free attention/cache demo](docs/checkpoint-attention-demo.md) provides focused cache-isolation and attention checks plus baseline GPU timings, without model weights or Python packages. This work is on `feature/tu-attention-checkpoint`, based on the fixed-cache inference baseline. Tu completed six fixed-cache attention/cache cases on Vista with no cache mismatches and a clean memcheck, and recorded CUDA-event timings. The [original reports and logs](docs/checkpoint-evidence/attention-20261110-142939/) identify the tested source. These component checks are separate from the combined engine model comparison described above.
+For the progress checkpoint, [Tu's model-free attention/cache demo](docs/checkpoint-attention-demo.md) provides focused cache-isolation and attention checks plus baseline GPU timings, without model weights or Python packages. The checkpoint work is now merged into `main`; the old feature branch is historical. Tu completed six fixed-cache attention/cache cases on Vista with no cache mismatches and a clean memcheck, and recorded CUDA-event timings. The [original reports and logs](docs/checkpoint-evidence/attention-20261110-142939/) identify the tested source. Both kernels subsequently passed the [November 28 GH200 fixture](docs/validation-results/vista-gh200-20261128/README.md). These component checks are separate from whole-model comparisons. See [cache capacity analysis](docs/cache-capacity.md) for useful-prefix storage and paging tradeoffs.
 
 ## Code map and execution contract
 
@@ -138,7 +138,7 @@ Each request needs a unique nonnegative ID, 1 to 512 prompt tokens, and a positi
 
 The program writes completed requests to the output file and aggregate timings to `<output>.summary.json`. Model loading and `--warmup` are measured separately from request processing. Request times start at the request's `arrival_ms` (0 if absent), so they include waiting for a slot. A later invalid request can leave earlier completed results in the output; failed runs exit with an error and do not write a completed summary.
 
-Prefill is serial. Fixed batching admits replacement requests only after the current group finishes; continuous batching admits them between decode steps. `decode_ms` accumulates the duration of whole decode steps in which a request participates; it is not that request's exclusive GPU time. See [the scheduler guide](docs/continuous-batching.md) for `--ignore-eos`, `--batch-timeout-ms`, `--cuda-graphs`, timed arrivals, and the summary fields.
+Prefill defaults to serial; `--prefill batched` packs admitted prompts into passes of at most 512 tokens, and `--preset optimized` enables it. Fixed batching admits replacement requests only after the current group finishes; continuous batching admits them between decode steps. `decode_ms` accumulates the duration of whole decode steps in which a request participates; it is not that request's exclusive GPU time. See [the scheduler guide](docs/continuous-batching.md) for `--ignore-eos`, `--batch-timeout-ms`, `--cuda-graphs`, timed arrivals, and the summary fields.
 
 Compare the two policies on a seeded mixed-length workload with `python/compare_schedulers.py`; run every variant, sweep, and profile with `scripts/run_suite.sh` (see the [runbook](docs/vista-runbook.md)). Freeze inputs, model revision, precision, output/stop rules, and measurement settings, and retain an unoptimized attention path for paired comparisons of later kernel work.
 

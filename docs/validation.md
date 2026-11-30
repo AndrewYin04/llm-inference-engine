@@ -2,7 +2,7 @@
 
 The small test suite checks public request behavior and numerical outputs.
 
-Rayaan's [November 10 Vista validation](validation-results/vista-validation-20261110/README.md) passed model comparisons, executor contracts, GPU sanitizers, and CPU ThreadSanitizer checks for the earlier paged-cache engine with the RoPE correction. Those original records are retained. The combined engine passed the same checks on the [MSI GTX 1650 Ti](validation-results/msi-gtx1650ti-20261127/README.md); a Vista rerun remains pending.
+Rayaan's [November 10 Vista validation](validation-results/vista-validation-20261110/README.md) passed model comparisons, executor contracts, GPU sanitizers, and CPU ThreadSanitizer checks for the earlier paged-cache engine with the RoPE correction. Those original records are retained. The combined engine passed the same checks on the [MSI GTX 1650 Ti](validation-results/msi-gtx1650ti-20261127/README.md); the [November 28 GH200 runs](validation-results/vista-gh200-20261128/README.md) now provide the combined-engine Vista evidence. The first run exposed BF16 near-tie contract failures; follow-up runs passed after the contracts used teacher forcing and logged near ties. Fixed whole-model BF16 tolerance did not pass on every step: the separate FP32 precision study and matching greedy tokens qualify the numerical result.
 
 ## CPU tests
 
@@ -47,8 +47,9 @@ compute-sanitizer --tool synccheck ./build/kernel_bench --profile-once
   reused cache slots, the 16-request capacity, and admission of a request while
   another decodes, with the original kernels and again with the optimized ones.
 - **`--modes`** runs a mixed-length scenario under all 16 combinations of
-  attention kernel, fused norms, and projection backend. Each must reproduce the
-  original engine's tokens and logits within `rtol=0.02, atol=0.25`, with serial
+  attention kernel, fused norms, and projection backend. Each compares logits within `rtol=0.02, atol=0.25` and greedy choices against the
+  original engine under teacher forcing; near-tied token differences are accepted
+  within the contract tolerance and logged. It covers serial
   and batched prefill, GPU and fused token selection, and CUDA graph capture and
   replay.
 - **`kernel_reference.py`** builds inputs and expected outputs with PyTorch and
