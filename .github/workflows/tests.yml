@@ -11,3 +11,11 @@ jobs:
       - run: cmake --build build-cpu --parallel
       - run: ctest --test-dir build-cpu --output-on-failure
       - run: echo "CUDA compilation, model checks, and GPU profiling are not run by this CPU job."
+
+  tsan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build-tsan -DBUILD_GPU=OFF -DENABLE_TSAN=ON -DCMAKE_CXX_COMPILER=clang++-18
+      - run: cmake --build build-tsan --parallel --target runtime_test
+      - run: ctest --test-dir build-tsan --output-on-failure -R '^runtime_contract$' --repeat until-fail:5 --no-tests=error
