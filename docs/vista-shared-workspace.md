@@ -1,6 +1,6 @@
 # Vista shared workspace and GPU access
 
-The team has a persistent shared directory on TACC Stockyard. A GPU compute node is requested separately through Slurm; this setup does not reserve a permanent node or give everyone access to another user's running job.
+The team shares files on TACC Stockyard. Each member uses their own account and requests GPU time through Slurm.
 
 ## Shared location
 
@@ -45,7 +45,7 @@ If this succeeds, record it with the team. If it fails, send Tu the command, err
 
 ## Where to put files
 
-- `models/`: shared model files when available; the setup verification did not establish that any weights have been downloaded.
+- `models/`: shared model files. Check that the needed checkpoint exists and is readable before starting a run.
 - `inputs/`: saved request traces and reference inputs.
 - `results/`: experimental outputs; use a personal subdirectory and a distinct run name.
 - `docs/`: supplementary shared notes. Keep maintained project documentation in Git.
@@ -63,7 +63,7 @@ cd "$WORK"
 git clone --branch main https://github.com/AndrewYin04/llm-inference-engine.git
 ```
 
-The fixed-cache engine, continuous scheduler and Tu's attention demo are now merged into `main`. See [the full runbook](vista-runbook.md) for current validation commands and [the component demo](checkpoint-attention-demo.md) for model-free checks.
+See the [runbook](vista-runbook.md) for full experiments and [attention tests](validation.md#attention-and-cache-tests) for checks without model weights.
 
 ## Request a GPU session
 
@@ -78,7 +78,7 @@ Wait until the interactive job starts and the prompt moves to a compute node. Th
 ```sh
 hostname
 nvidia-smi
-module load gcc cuda
+module load gcc/13.2.0 cuda/12.5
 export TEAM_DIR=/work/11856/tud/379k-transformers
 ls "$TEAM_DIR"
 ```
@@ -93,9 +93,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=90
 cmake --build build --parallel
 ```
 
-See the [README](../README.md) for model preparation and inference, and [validation instructions](validation.md) for numerical and sanitizer checks. Storage setup does not establish CUDA compilation or model correctness. When finished with the interactive compute session, run `exit` to return to the login node.
+See the [README](../README.md) for model preparation and inference, and [testing](validation.md) for numerical and sanitizer checks. Run `exit` when finished to return to the login node.
 
-## Verified permissions and remaining checks
+## Recorded directory permissions
 
 On November 10, 2026, Tu supplied the following Vista output:
 
@@ -118,7 +118,7 @@ default:other::---
 
 The parent permits group traversal. The shared directory allows owner/group access and uses setgid so newly created children inherit `G-828326`. The default ACL grants collaborative permissions to normally created children; applications that explicitly create private files can still restrict access. Existing files are not changed retroactively by a default ACL.
 
-This verifies the owner's reported directory configuration. A successful access test from a second account and a successful GPU allocation were not supplied when this document was written. Teammates do not need to repeat the directory-creation or permission-setup commands.
+This is the directory configuration Tu recorded on November 10. Check access from your own account using the commands above; it may differ by file or group membership. The directory is already created.
 
 ## Official references
 

@@ -29,4 +29,4 @@ Tu subsequently supplied terminal output showing a successful full Release CUDA 
 
 ## Remaining acceptance checks
 
-Model-backed release/reuse, CUDA graph switching and paired end-to-end measurements await authorized checkpoint access. The optimized preset remains unchanged. See [follow-up instructions](../../tu-cache-followup.md). Do not describe the component speedup as a whole-engine speedup.
+Model-backed release/reuse, CUDA graph switching and paired end-to-end measurements await authorized checkpoint access. The optimized preset remains unchanged. See [follow-up instructions](../../vista-runbook.md#cache-fusion-experiment). Do not describe the component speedup as a whole-engine speedup.
