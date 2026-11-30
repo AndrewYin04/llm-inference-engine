@@ -1,0 +1,20 @@
+-- The CXX compiler identification is GNU 13.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /opt/apps/gcc/13.2.0/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Found Python3: /work/11856/tud/vista/llm-cache-followup/.venv-download/bin/python3.11 (found version "3.11.8") found components: Interpreter
+-- The CUDA compiler identification is NVIDIA 12.5.82 with host compiler GNU 13.2.0
+-- Detecting CUDA compiler ABI info
+-- Detecting CUDA compiler ABI info - done
+-- Check for working CUDA compiler: /home1/apps/nvidia/Linux_aarch64/24.7/cuda/12.5/bin/nvcc - skipped
+-- Detecting CUDA compile features
+-- Detecting CUDA compile features - done
+-- Found CUDAToolkit: /home1/apps/nvidia/Linux_aarch64/24.7/cuda/12.5/targets/sbsa-linux/include (found suitable version "12.5.82", minimum required is "12")
+-- Configuring done (3.6s)
+-- Generating done (0.5s)
+-- Build files have been written to: /work/11856/tud/vista/llm-cache-followup/build-cache-followup
