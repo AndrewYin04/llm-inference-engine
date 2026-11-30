@@ -39,6 +39,22 @@ An additional [eight-prompt text-generation demo](docs/validation-results/vista-
 
 On November 27-28, 2026, the combined engine with both schedulers ran end to end on the team's [MSI GTX 1650 Ti](docs/validation-results/msi-gtx1650ti-20261127/README.md). Executor contracts, memcheck, and ThreadSanitizer passed, and Vista's two reference requests passed again with Vista's tokens. On 64 mixed-length requests submitted at once to 16 slots, continuous batching produced 107.0 output tokens/s against 64.0 for fixed batching (1.67x), with p95 latency at 0.60x the fixed policy's and identical tokens. This meets both proposal targets on this GPU. With Poisson arrivals at 0.8 requests/s, throughput rose only 1.10x because arrivals limited it, while p95 latency fell to 0.64x. These are laptop-GPU results from an early version; the [GH200 record](docs/validation-results/vista-gh200-20261128/README.md) has the final measurements.
 
+## November 30 cache follow-up and final report
+
+The review branch adds optional `--fused-rope-cache`, stronger cache reuse/graph
+checks and paired experiments. On GH200, repeated component timings improve
+1.14–1.38x with clean focused checks/sanitizers. Model-backed contracts and
+memcheck pass with explicitly logged near ties. A five-pair fixed 16-slot
+control improves throughput only 0.54%; continuous controls show no consistent
+benefit and include token differences with different prefill groups. Fusion
+stays outside the optimized preset. These results are separate from the
+November 28 headline suite above. See the [reviewed model-backed record](docs/validation-results/vista-cache-model-20261130/README.md).
+
+The [report and slide build guide](report/README.md) identifies the canonical
+sources and evidence figures. The [submission checklist](docs/final-report-checklist.md)
+maps the professor's requirements, including the approved GPU-baseline
+substitution and remaining role/final-tag reproduction sign-offs.
+
 ## Team ownership
 
 These responsibilities come from the committed [proposal](continuous-batching-project-proposal.pdf); this table maps them onto today's files rather than assigning new work. The team has confirmed this division of responsibility.

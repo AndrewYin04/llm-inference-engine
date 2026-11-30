@@ -7,6 +7,7 @@
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 \usepackage{pgfplotstable}
+\usetikzlibrary{positioning,arrows.meta,fit}
 
 \pagestyle{plain}
 
@@ -15,28 +16,31 @@
 \input{generated/msimacros}
 % Long \texttt names in two narrow columns: let lines stretch instead of overflow.
 \emergencystretch=2em
+\def\UrlBreaks{\do\/\do\-\do\_\do\.\do\a\do\b\do\c\do\d\do\e\do\f\do\0\do\1\do\2\do\3\do\4\do\5\do\6\do\7\do\8\do\9}
 
 \begin{document}
 
 \title{Continuous Batching for GPU Transformer Inference}
+\subtitle{The Transformers --- November 30, 2026}
 
-\author{Aaron Cheng, Andrew (Tzu Chu) Yin, Syed Rayaan Hasan, Tu Duong}
+\author{Aaron Cheng (ahc993), Andrew (Tzu Chu) Yin (ay7768),\\
+Syed Rayaan Hasan (srh3787), Tu Duong (qd867)}
 \affiliation{
   \institution{The University of Texas at Austin}
 }
 \email{{ahc993, ay7768, srh3787, qd867}@eid.utexas.edu}
 
-\input{0.abstract}
-
 \maketitle
 
 \input{1.introduction}
-\input{2.background}
 \input{3.approach}
+\input{correctness}
 \input{4.evaluation}
-\input{5.related_work}
-\input{6.conclusion}
+\input{proposal-outcome}
+\input{team-process}
+\input{reproduction}
 
+\clearpage
 \bibliographystyle{acm}
 \bibliography{ref}
 

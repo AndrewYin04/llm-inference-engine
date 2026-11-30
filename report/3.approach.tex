@@ -1,4 +1,4 @@
-\section{Design and Implementation}
+\section{What we built}
 \label{sec:approach}
 
 The program is C++20 and CUDA, with cuBLAS and cuBLASLt for some projections;
@@ -6,6 +6,30 @@ Python only converts text to token IDs and runs reference checks. The engine
 began as an adaptation of tiny-vllm~\cite{tinyvllm}: the loader, request API,
 cache layout, and scheduler are ours, and the original kernels are kept as the
 naive baseline.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\small,
+ box/.style={draw=black,align=center,minimum height=.9cm,text width=3cm},
+ smallbox/.style={draw=black,align=center,minimum height=.9cm,text width=3.5cm}]
+\node[box] (reader) {Input CPU thread\\parse + timed submission};
+\node[box,right=0.5cm of reader] (queue) {Bounded request queue\\mutex + two condition variables};
+\node[box,right=0.5cm of queue] (scheduler) {Scheduler / engine CPU thread\\sole CUDA launcher};
+\node[smallbox,below=0.65cm of scheduler] (pinned) {Pinned host staging\\tokens, slots, positions / results};
+\node[smallbox,left=2.2cm of pinned] (gpu) {GPU: one stream or graph\\embedding; 16 decoder layers;\\final norm; LM head; argmax};
+\node[smallbox,left=0.7cm of gpu] (memory) {GPU-resident storage\\BF16 model weights\\fixed 1 GiB KV cache};
+\draw[->] (reader)--node[above,font=\scriptsize]{requests}(queue);
+\draw[->] (queue)--(scheduler);
+\draw[<->] (scheduler)--(pinned);
+\draw[->] ([yshift=.16cm]pinned.west)--node[above,font=\scriptsize]{explicit H2D copy}([yshift=.16cm]gpu.east);
+\draw[->] ([yshift=-.16cm]gpu.east)--node[below,font=\scriptsize]{D2H token / logits}([yshift=-.16cm]pinned.west);
+\draw[<->] (gpu)--(memory);
+\end{tikzpicture}
+\caption{CPU/GPU architecture. Only the scheduler thread touches the engine.
+No unified-memory migration is used. The input thread can overlap GPU work;
+all GPU copies and kernels share one ordered stream.}
+\label{fig:architecture}
+\end{figure*}
 
 \subsection{Threads and the executor boundary}
 
@@ -49,7 +73,7 @@ can compare all variants with the same weights and inputs.
 
 \paragraph{Attention and KV cache (Tu).} The original kernel uses one thread
 block per (row, query head) with one thread per head dimension and walks the
-context serially, with two block barriers per token. The new kernel uses one
+context serially, with repeated block barriers per score and a second pass over history. The new kernel uses one
 block per (row, key/value head) for its four query heads, so each cached key
 and value is read once instead of four times. It scores every token in
 parallel (one token per thread, 16-byte loads), forms the softmax with block
@@ -76,7 +100,7 @@ warp per output column reads that weight row once with 16-byte loads and dots
 it with every batch row; larger batches fall back to cuBLASLt. For the output, the original copies all 128,256 logits
 per row to the CPU; the GPU mode runs an argmax kernel and copies one token,
 and the fused mode computes logits and argmax in one kernel without writing
-the 4~MB of logits. \texttt{--preset optimized} turns on every optimization
+the 4~MB of logits. \texttt{--preset optimized} selects the measured main-suite optimizations
 and picks the projection kernel by compute capability: cuBLASLt from 8.0 on,
 where BF16 tensor cores exist, and the custom kernel below it; both use the
 separate argmax, which was faster on both GPUs we measured.
@@ -102,23 +126,53 @@ records arrival, admission, first token, and finish times, from which we
 report p50/p95/p99 latency, time to first token (TTFT), slot occupancy (mean
 decode batch divided by slots), and decode steps.
 
-\subsection{Validation}
 
-\begin{itemize}
-\item \textbf{Kernels:} every original and optimized kernel against PyTorch
-tensors built with Hugging Face's Llama modules (RMSNorm, Llama~3 RoPE at
-factors 8 and 32, eager attention up to 2,048 tokens, logits argmax).
-\item \textbf{Attention fixture:} Tu's model-free test runs both attention
-kernels on six batches against an independent scalar CPU reference and checks
-every element of the 1\,GiB cache for stray writes.
-\item \textbf{Executor contracts:} slot isolation and reuse, 16-request
-capacity, reordered batches, and admission of a request while another
-decodes; plus all 16 combinations of attention, norm, and projection modes
-against the original engine, each with batched prefill, both GPU selection
-modes, and graph capture and replay.
-\item \textbf{Whole model:} teacher-forced comparison of logits and greedy
-tokens with Hugging Face BF16, and both against Hugging Face FP32
-(Section~\ref{sec:precision}).
-\item \textbf{Concurrency and memory:} ThreadSanitizer on the scheduler and
-queue tests; Compute Sanitizer memcheck, racecheck, and synccheck.
-\end{itemize}
+\subsection{Shared data and safety}
+\begin{table}[h]
+\caption{Data reachable by more than one thread, and ownership boundaries.}
+\footnotesize
+\begin{tabular}{@{}p{.23\columnwidth}p{0.72\columnwidth}@{}}
+\toprule Data / readers & Protection and reason \\
+\midrule
+Queue, capacity and closed flag / both CPU threads & One mutex covers every queue/flag access; condition-variable waits recheck predicates under the mutex. \\
+Input error / reader and scheduler & Reader writes; scheduler reads only after joining the reader. The join orders the read after the write. \\
+Weights / GPU operations & Immutable after load; operations use one stream. \\
+Slots, cache lengths, pinned buffers, CUDA handles / engine & Single CPU owner, enforced by the engine; stream order and synchronization precede reuse. \\
+Output stream and statistics / scheduler & Single writer; the reader never modifies them. \\
+\bottomrule
+\end{tabular}
+\end{table}
+Release synchronizes the stream, resets slot ownership/length and retains
+physical cache bytes. A new request overwrites its prefix; attention must
+never read beyond its current length. The scheduler waits for token readback
+before advancing a dependent decode step. GPU work is not overlapped across
+streams; pinned asynchronous copies support ordered execution, not a claim
+of simultaneous copy/compute overlap.
+
+\subsection{Decisions and scope changes}
+\begin{table}[h]
+\caption{Design choices and alternatives.}
+\footnotesize
+\begin{tabular}{@{}p{.24\columnwidth}p{0.71\columnwidth}@{}}
+\toprule Choice & Alternative and reason \\
+\midrule
+One GPU owner / one stream & Multiple CUDA-launching threads would complicate slot lifetime and graph reuse. CPU input preparation remains concurrent. \\
+Fixed slots & Paging adds allocation/addressing complexity. The 16-slot cache is 1 GiB; short requests leave unused tails. \\
+Per-GPU preset & A universal custom GEMM lost on GH200 while winning on the GTX 1650 Ti; measured results select the backend. \\
+\bottomrule
+\end{tabular}
+\end{table}
+The delivered engine adapts tiny-vllm; it does not rebuild llama.cpp or use
+GGUF. Compared with the initial design, the cache became fixed-slot storage,
+precision validation gained an FP32 comparison, and batched prefill, GPU
+selection and graphs became runtime controls. On November~30 we added
+optional RoPE/KV-store fusion with retained baselines; it remains outside the
+optimized preset. Paging, chunked prefill and multiple GPUs remain out of scope.
+
+\paragraph{Cache capacity accounting.} One consumed token reserves 32 KiB
+across all 16 layers (K and V, eight KV heads, head width 64, BF16), giving
+64 MiB per slot. In the synthetic 16-request ragged fixture, useful prefixes
+occupy 110.47 MiB of the fixed 1,024 MiB allocation. Hypothetical 16-token
+pages would assign 113 MiB of payload, excluding metadata/pool overhead.
+These are reproducible capacity calculations, not measured DRAM traffic,
+a memory-allocation reduction, or an implemented paging result.

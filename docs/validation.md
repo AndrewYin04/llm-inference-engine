@@ -76,3 +76,13 @@ Reports in `results/` record the Git revision and dirty state, model path and
 hash, input hash, GPU, and comparisons. A dirty revision does not identify the
 exact source changes. A passing CPU test or skipped GPU check is not evidence
 of GPU correctness.
+
+## November 30 cache extension
+
+The [reviewed cache model record](validation-results/vista-cache-model-20261130/README.md)
+contains passing reuse/graph contracts and model-backed memcheck, with eight
+logged batched near ties. The separate model-free record contains fusion and
+stale-tail checks with memcheck/racecheck/synccheck. Fixed-control exact tokens
+pass in all ten runs, with a small 0.54% throughput gain. Continuous inference
+repeatability remains unresolved where prefill groups differ; failed sweeps
+are not passing validation. Fusion remains opt-in.
