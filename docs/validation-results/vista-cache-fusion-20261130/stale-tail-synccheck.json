@@ -1,0 +1,96 @@
+{
+  "cases": [
+    {
+      "append_values_checked": 64512,
+      "attention": "naive",
+      "attention_mismatches": 0,
+      "attention_values_compared": 129024,
+      "case": "stale-tail-isolation",
+      "decode_steps": 3,
+      "fused_rope_cache": false,
+      "initial_lengths": [
+        4,
+        17,
+        33
+      ],
+      "layer": 15,
+      "slots": [
+        8,
+        3,
+        13
+      ],
+      "stale_tail_remains_distinct": true,
+      "status": "passed"
+    },
+    {
+      "append_values_checked": 64512,
+      "attention": "fast",
+      "attention_mismatches": 0,
+      "attention_values_compared": 129024,
+      "case": "stale-tail-isolation",
+      "decode_steps": 3,
+      "fused_rope_cache": false,
+      "initial_lengths": [
+        4,
+        17,
+        33
+      ],
+      "layer": 15,
+      "slots": [
+        8,
+        3,
+        13
+      ],
+      "stale_tail_remains_distinct": true,
+      "status": "passed"
+    },
+    {
+      "append_values_checked": 64512,
+      "attention": "naive",
+      "attention_mismatches": 0,
+      "attention_values_compared": 129024,
+      "case": "stale-tail-isolation",
+      "decode_steps": 3,
+      "fused_rope_cache": true,
+      "initial_lengths": [
+        4,
+        17,
+        33
+      ],
+      "layer": 15,
+      "slots": [
+        8,
+        3,
+        13
+      ],
+      "stale_tail_remains_distinct": true,
+      "status": "passed"
+    },
+    {
+      "append_values_checked": 64512,
+      "attention": "fast",
+      "attention_mismatches": 0,
+      "attention_values_compared": 129024,
+      "case": "stale-tail-isolation",
+      "decode_steps": 3,
+      "fused_rope_cache": true,
+      "initial_lengths": [
+        4,
+        17,
+        33
+      ],
+      "layer": 15,
+      "slots": [
+        8,
+        3,
+        13
+      ],
+      "stale_tail_remains_distinct": true,
+      "status": "passed"
+    }
+  ],
+  "device": "NVIDIA GH200 120GB",
+  "reference": "clean cache versus finite stale cache; identical initialized prefixes and bounded attention",
+  "scope": "model-free stale-tail isolation; simulates reuse, does not call Engine::release; no timings",
+  "status": "passed"
+}
