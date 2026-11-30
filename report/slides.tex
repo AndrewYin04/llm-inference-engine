@@ -43,10 +43,6 @@
 \newcommand{\chead}{\rowcolor{cream}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 
-\ifdefined\presentationslides
-\includeonlyframes{title,overview,targets,architecture,batching,contributions,ladder,risks,replay,lessons,sources,questions}
-\fi
-
 \begin{document}
 
 {\setbeamercolor{background canvas}{bg=charcoal}
@@ -63,27 +59,27 @@
 \begin{frame}[label=overview]{Project and Refresher}
 \large
 \begin{itemize}\setlength{\itemsep}{0.55em}
-\item We run Llama 3.2 1B Instruct on a Vista GH200 using BF16 weights
+\item Our engine runs Llama 3.2 1B Instruct on Vista's GH200 with BF16 weights
 \item The CPU reads and schedules requests while the GPU processes prompts and generates tokens
-\item Each active request has a KV-cache slot for its previous tokens
-\item Continuous batching admits a waiting request when a slot becomes free
-\item We compare throughput and p95 latency on the same mixed-length workload
+\item A KV-cache slot keeps each request's keys and values between steps
+\item When a request finishes, continuous batching fills its slot at the next decode step
+\item We measured throughput and p95 latency using the same mixed-length workload for both policies
 \end{itemize}
 \end{frame}
 
-\begin{frame}[label=targets]{Proposal Targets: Results on GH200}
+\begin{frame}[label=targets]{Proposal Targets and Results on GH200}
 \vspace{0.4em}
 \begin{ctable}{L{4.0cm}L{6.2cm}L{2.2cm}}
 \chead \hl{Target} & \hl{Result} & \hl{Status} \\ \hline
 \textbf{$\geq$16 active requests} & 16 slots, occupancy 0.82 & \ok{Met} \\ \hline
 \textbf{$\geq$1.25$\times$ tokens/s} & \schedOptThroughput$\times$ (\schedNaiveThroughput$\times$ original kernels) & \ok{Met} \\ \hline
 \textbf{p95 $\leq$1.25$\times$ baseline} & \schedOptLatency$\times$ (\schedNaiveLatency$\times$ original kernels) & \ok{Met} \\ \hline
-\textbf{Outputs match a library} & 72/72 teacher-forced tokens match FP32 with custom GEMM; some BF16 logits exceed tolerance & \meh{Partly met} \\ \hline
+\textbf{Outputs match a library} & All 72 teacher-forced tokens match FP32 with custom GEMM, but some BF16 logits exceed tolerance & \meh{Partly met} \\ \hline
 \end{ctable}
 
 \vspace{0.8em}
-\small Continuous over fixed batching: 64 requests, 5,571 output tokens, median of 3 runs.\\[0.3em]
-\normalsize Serial GPU baseline \serialTokens{} $\to$ optimized \hl{\bestTokens{} tokens/s} (\ladderSpeedup$\times$)
+\small Continuous compared with fixed batching on 64 requests and 5,571 output tokens. Results are medians of 3 runs.\\[0.3em]
+\normalsize Throughput rose from \serialTokens{} to \hl{\bestTokens{} tokens/s} (\ladderSpeedup$\times$) over the serial GPU baseline
 \end{frame}
 
 \begin{frame}[label=architecture]{Architecture}
@@ -130,7 +126,7 @@
 
 \vspace{0.3em}
 \scriptsize \colorbox{kern}{our CUDA kernels}\quad \colorbox{blas}{cuBLAS / cuBLASLt}\quad \colorbox{mem}{GPU memory}\qquad
-New since the midpoint: continuous batching, GPU token selection, fused kernels, graphs
+Since the midpoint we added continuous batching, GPU token selection, fused kernels and graphs
 \end{frame}
 
 \begin{frame}[label=batching]{Fixed vs Continuous Batching}
@@ -148,9 +144,9 @@ New since the midpoint: continuous batching, GPU token selection, fused kernels,
 \end{tikzpicture}
 
 \vspace{0.8em}
-\normalsize Same 5,571 tokens: fixed batching needs \hl{872} decode steps (slot occupancy 0.39),
-continuous batching \hl{420} (occupancy 0.82).\par
-\scriptsize Timeline schematic. Counters: GH200, 64 requests, three-run medians
+\normalsize Both policies generate 5,571 tokens. Fixed batching needs \hl{872} decode steps while
+continuous batching needs \hl{420}, raising slot occupancy from 0.39 to 0.82.\par
+\scriptsize Timeline schematic. GH200 counters from 64 requests, using the medians of three runs
 \end{frame}
 
 \begin{frame}[label=contributions]{Team contributions}
@@ -158,14 +154,15 @@ continuous batching \hl{420} (occupancy 0.82).\par
 \small
 \begin{ctable}{L{2.7cm}L{6.4cm}L{3.5cm}}
 \chead \hl{Member} & \hl{Work} & \hl{Result on the GH200} \\ \hline
-\textbf{Andrew Yin} & Built continuous batching, batched prefill, CUDA graphs and the benchmark suite & 1.76--1.80$\times$ throughput; graphs +12\% \\ \hline
-\textbf{Aaron Cheng} & Fused residual addition with RMSNorm and reduced normalization and RoPE launches & 16 $\to$ 10 launches/layer; +12\% \\ \hline
-\textbf{Tu Duong} & Built grouped-query attention and cache checks; tested optional RoPE/cache fusion & 15--42$\times$ faster attention \\ \hline
-\textbf{Syed Rayaan Hasan} & Optimized projections and token selection; compared outputs with Hugging Face & Projections +15\%, then +4\%; less host work \\ \hline
+\textbf{Andrew Yin} & Built continuous batching, batched prefill, CUDA graphs and the benchmark suite & 1.76--1.80$\times$ throughput. Graphs added 12\% \\ \hline
+\textbf{Aaron Cheng} & Fused residual addition into RMSNorm and combined the RoPE launches & 12\% throughput gain \\ \hline
+\textbf{Tu Duong} & Built grouped-query attention with cache checks and tested optional RoPE/cache fusion & 15--42$\times$ faster attention \\ \hline
+\textbf{Syed Rayaan Hasan} & Optimized projections and token selection with Hugging Face comparisons & Projection gains of 15\% then 4\%, with less host work \\ \hline
 \end{ctable}
 
 \vspace{0.8em}
-\scriptsize Code written with AI assistance (OpenAI Codex, Anthropic Claude Code); \texttt{AI\_LOG.md} records each tool's work.
+\scriptsize Fused normalization and projections reduced launches from 16 to 10 per layer.\\
+We used OpenAI Codex and Anthropic Claude Code. \texttt{AI\_LOG.md} records their assistance.
 \end{frame}
 
 \begin{frame}[label=ladder]{Throughput on the GH200}
@@ -181,21 +178,20 @@ continuous batching \hl{420} (occupancy 0.82).\par
 \end{axis}
 \end{tikzpicture}
 
-\footnotesize GH200, 64 requests, median of three runs. First ten bars show successive changes; last five are controls.
+\footnotesize GH200 results from 64 requests, using the median of three runs. The first ten bars add successive changes and the last five are controls.
 \end{frame}
 
 \begin{frame}[label=load]{Continuous batching under load}
 \begin{columns}[T]
 \column{0.40\textwidth}
 \normalsize
-Requests arrive at random intervals, using fractions of the optimized engine's measured capacity.
+We tested random arrivals at different fractions of measured capacity.
 
 \vspace{0.8em}
-Up to capacity, p95 time to first token:\\
-\hl{about 11\,ms or less} continuous vs 270--700\,ms fixed.
+Up to capacity, p95 time to first token was \hl{about 11\,ms or less} with continuous batching versus 270--700\,ms with fixed batching.
 
 \vspace{0.8em}
-Fixed batching reaches about 3,360 tokens/s; continuous reaches 6,213 at 1.5$\times$ load.\par\vspace{0.5em}\scriptsize One run per policy at each load.
+At 1.5$\times$ load, throughput was 6,213 tokens/s for continuous batching versus 3,360 for fixed.\par\vspace{0.5em}\scriptsize One run per policy at each load.
 \column{0.58\textwidth}
 \begin{tikzpicture}
 \begin{axis}[width=0.97\linewidth, height=5.7cm, xlabel={offered load}, ylabel={p95 TTFT (s)},
@@ -217,10 +213,10 @@ Fixed batching reaches about 3,360 tokens/s; continuous reaches 6,213 at 1.5$\ti
 \column{0.50\textwidth}
 \normalsize
 \begin{itemize}\setlength{\itemsep}{0.5em}
-\item Original engine: attention is \hl{77\%} of a 9.3\,ms step
-\item Per-operation profile: about 2.0\,ms/step with graphs disabled; projections 55\%, attention 16\%
-\item Projections and output account for about 66\% of this optimized step
-\item With those two costs unchanged, removing all remaining work gives at most 1.5$\times$ speedup
+\item Attention took \hl{77\%} of each 9.3\,ms decode step in the original engine
+\item With graphs disabled, the optimized step took about 2.0\,ms. Projections used 55\% and attention used 16\%
+\item Projections and output together account for about 66\% of that step
+\item If those costs stay fixed, even removing all other work would give at most a 1.5$\times$ speedup
 \end{itemize}
 \end{columns}
 \end{frame}
@@ -232,17 +228,17 @@ Fixed batching reaches about 3,360 tokens/s; continuous reaches 6,213 at 1.5$\ti
 \column{0.35\textwidth}
 \small
 \textbf{Experimental change}\par
-One launch rotates Q/K and stores K/V. Cache layout and BF16 rounding stay the same.\par
+One launch rotates Q/K and stores K/V without changing the layout or BF16 rounding.\par
 \vspace{0.6em}
 \textbf{Checks}\par
-Byte-identical QKV, cache and attention. Stale-tail tests pass.\par
+QKV, cache and attention matched byte for byte. Stale-tail tests passed.\par
 \vspace{0.6em}
 \textbf{Safety}\par
-Memory, race and synchronization checks: zero errors.\par
+Memory, race and synchronization checks found no errors.\par
 \end{columns}
 \vspace{0.6em}
-\scriptsize Source: Tu's GH200 cache experiments, Nov.~30. Four processes, 31 paired samples per case. Whiskers show run ranges. Component latency only
-\note{Sources: docs/validation-results/vista-cache-fusion-20261130, fusion.json and fusion-repeat-2/3/4.json. Notes: D is decode rows; P is packed prefill tokens. The original and fast attention comparison is a separate earlier optimization.}
+\scriptsize Tu's GH200 cache experiments, Nov.~30. Four processes with 31 paired samples per case. Whiskers show run ranges for component latency.
+\note{Sources are docs/validation-results/vista-cache-fusion-20261130, fusion.json and fusion-repeat-2/3/4.json. D is decode rows and P is packed prefill tokens. The original and fast attention comparison is a separate earlier optimization.}
 \end{frame}
 
 \begin{frame}[label=cache-model]{Cache fusion in the full model}
@@ -258,13 +254,13 @@ Continuous, 4 slots (tokens/s) & 2360.6 & 2333.2 & $-$1.16\%, overlapping ranges
 \small
 \textbf{Small whole-engine effect}
 \begin{itemize}\setlength{\itemsep}{0.15em}
-\item Model-backed reuse and graph-switching contracts pass; memcheck reports zero errors
-\item Continuous 16-slot run differs on one request and uses different prefill groups
-\item Fusion remains experimental; we found no consistent continuous-batching gain
+\item Reuse and graph-switching checks passed with the model, and memcheck reported zero errors
+\item However, one output differed in the continuous 16-slot run, which also used different prefill groups
+\item We found no consistent continuous-batching gain, so fusion remains experimental
 \end{itemize}
 \vspace{0.3em}
 \scriptsize GH200, 64 requests, 5,571 output tokens, five pairs per completed control. cuBLAS fused projections, graphs enabled
-\note{Sources: docs/validation-results/vista-cache-model-20261130. Fixed control report.json, continuous partial results in end-to-end-gemm-fused-full/report.json, contracts-memcheck.log. Notes: Fixed-control throughput ranges are 3896.9--3900.6 and 3916.0--3920.2 tok/s. No claim that differing groups conclusively caused the numerical mismatch.}
+\note{Sources are in docs/validation-results/vista-cache-model-20261130. The fixed control is in report.json, with partial continuous results in end-to-end-gemm-fused-full/report.json and memory checks in contracts-memcheck.log. Fixed-control throughput ranges are 3896.9--3900.6 and 3916.0--3920.2 tok/s. We have not established that differing groups caused the numerical mismatch.}
 \end{frame}
 
 \begin{frame}[label=gpus]{The best kernels differ by GPU}
@@ -282,10 +278,10 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \column{0.48\textwidth}
 \normalsize
 \begin{itemize}\setlength{\itemsep}{0.5em}
-\item Turing has no BF16 tensor cores: our decode GEMM was 5.6$\times$ faster than cuBLAS there
-\item On the GH200 it \meh{halved} throughput; cuBLASLt cost barely grows with rows
-\item Continuous batching gains more when adding requests barely changes step time
-\item \texttt{-{}-preset optimized} picks kernels by compute capability
+\item Turing has no BF16 tensor cores, and our decode GEMM was 5.6$\times$ faster than cuBLAS there
+\item However, it \meh{halved} throughput on the GH200. There, cuBLASLt cost barely grows with rows
+\item That low cost per added request gives continuous batching more room to help
+\item We use compute capability to select kernels with \texttt{-{}-preset optimized}
 \end{itemize}
 \end{columns}
 \end{frame}
@@ -297,15 +293,15 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \begin{compacttable}{L{2.6cm}L{6.2cm}L{3.0cm}}
 \chead \hl{Risk} & \hl{Mitigation or check} & \hl{Final status} \\ \hline
 \textbf{Model integration} & Read the RoPE factor from the model configuration & \ok{Fixed} \\ \hline
-\textbf{Numerical accuracy} & FP32 token check passes with custom GEMM; some BF16 logits exceed tolerance & \meh{Partly met} \\ \hline
+\textbf{Numerical accuracy} & FP32 token check passes with custom GEMM, but some BF16 logits exceed tolerance & \meh{Partly met} \\ \hline
 \textbf{Decode performance} & Replaced the attention bottleneck with grouped-query attention & \ok{15--42$\times$ faster} \\ \hline
 \textbf{Concurrency bugs} & CPU and GPU sanitizer checks on the tested cases & \ok{0 reported errors} \\ \hline
 \textbf{Vista GPU access} & Developed on the laptop and ran benchmarks on Vista & \ok{Runs completed} \\ \hline
-\textbf{Run repeatability} & A 16-slot cache-fusion run differed in prefill groups and one output; cause unresolved & \meh{Still open} \\ \hline
+\textbf{Run repeatability} & Prefill groups and one output differed in a 16-slot cache-fusion run. The cause is unresolved & \meh{Still open} \\ \hline
 \end{compacttable}\par
 
 \vspace{0.3em}
-\scriptsize Close BF16 scores can change the selected token. Numerical checks report these near ties separately.
+\scriptsize Close BF16 scores can lead kernels to pick different tokens. We count these near ties separately.
 \end{frame}
 
 \begin{frame}[label=replay]{Demo of recorded runs}
@@ -313,8 +309,8 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \includegraphics[height=0.66\textheight,keepaspectratio]{figures/demo-replay.png}
 
 \vspace{0.1em}
-\footnotesize Recorded GH200 runs with the same 64 requests. At 4.96\,s, fixed batching is still running
-while continuous batching has finished. Slot lanes are reconstructed from request timings.
+\footnotesize Both recorded GH200 runs use the same 64 requests. Continuous batching has finished by 4.96\,s,
+while fixed batching is still running. We reconstructed the slot lanes from request timings.
 \end{frame}
 
 \begin{frame}[label=walkthrough]{Live Demo}
@@ -323,7 +319,7 @@ while continuous batching has finished. Slot lanes are reconstructed from reques
 \includegraphics[width=\linewidth]{figures/demo-attention.png}
 
 \vspace{0.2em}
-\scriptsize Attention lab: Tu's fixture on the GH200, both kernels, 6 cases.
+\scriptsize Tu's GH200 attention fixture compares both kernels across six cases.
 \column{0.38\textwidth}
 \footnotesize
 \texttt{demo/dist/index.html}, opens offline
@@ -335,19 +331,19 @@ while continuous batching has finished. Slot lanes are reconstructed from reques
 \item Open the sources for the recorded results
 \end{enumerate}
 \vspace{0.3em}
-\scriptsize The walkthrough replays recorded results; it does not run inference.
+\scriptsize This walkthrough replays recorded results without running inference.
 \end{columns}
 \end{frame}
 
 \begin{frame}[label=lessons]{Lessons and Next Steps}
 \large
 \begin{itemize}\setlength{\itemsep}{0.6em}
-\item Continuous batching helped most when extra requests added little GPU step time
-\item The fastest kernel on the laptop halved throughput on the GH200
-\item The original kernels helped us compare results and debug changes
-\item Matching FP32 tokens did not mean every BF16 logit met our tolerance
-\item Faster cache operations gave only a small fixed-batch gain
-\item Deterministic admission is the next step for studying numerical differences
+\item When extra requests added little GPU step time, continuous batching gave us the largest gains
+\item The laptop's fastest kernel halved throughput on the GH200
+\item Keeping the original kernels made it easier to compare results and debug changes
+\item Our FP32 token check passed with custom GEMM, although some BF16 logits still exceeded tolerance
+\item Cache fusion sped up individual operations but gave only a small fixed-batch gain
+\item Next we need a repeatable admission schedule to study the remaining numerical differences
 \end{itemize}
 \end{frame}
 
@@ -358,8 +354,8 @@ while continuous batching has finished. Slot lanes are reconstructed from reques
 \textbf{Tiny-vLLM}\\{\small\color{gray}Adapted model flow and attention code}\par\vspace{0.3em}
 \textbf{CUDA, cuBLAS, cuBLASLt}\\{\small\color{gray}GPU kernels and projections}\par\vspace{0.3em}
 \textbf{nlohmann/json}\\{\small\color{gray}Requests, configuration, weight headers}\par\vspace{0.3em}
-\textbf{PyTorch + Transformers}\\{\small\color{gray}Reference model, tokenization, precision study}\par\vspace{0.3em}
-\textbf{Safetensors + Hugging Face Hub}\\{\small\color{gray}Weight files and checkpoint downloads}
+\textbf{PyTorch and Transformers}\\{\small\color{gray}Reference model, tokenization, precision study}\par\vspace{0.3em}
+\textbf{Safetensors and Hugging Face Hub}\\{\small\color{gray}Weight files and checkpoint downloads}
 \column{0.42\textwidth}
 \hl{Related research}\par\vspace{0.4em}
 \textbf{Orca}\\{\small\color{gray}Iteration-level scheduling}\par\vspace{0.3em}
@@ -372,7 +368,7 @@ while continuous batching has finished. Slot lanes are reconstructed from reques
 
 \begin{frame}[label=questions]{Questions?}
 \vspace{2em}
-\normalsize Code, results, runbook, and demo:\\
+\normalsize Our code, results, runbook and demo are on GitHub\\
 \texttt{github.com/AndrewYin04/llm-inference-engine}
 \end{frame}
 
