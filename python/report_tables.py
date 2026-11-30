@@ -31,10 +31,60 @@ def write_csv(path, header, rows):
         writer.writerows(rows)
 
 
+def cpu_tables(path, out):
+    """CPU results for the slides. Files are written only for finished data, and
+    old ones are removed so a partial run cannot leave stale numbers behind."""
+    summary = json.loads((path / "summary.json" if path.is_dir() else path).read_text())
+    if summary["settings"]["quick"]:
+        raise SystemExit("these CPU results are from --quick, which only checks the script")
+    for name in ("cpu-scaling.csv", "cpu-scaling-macros.tex", "cpu-compare.tex", "cpu-ladder.csv", "cpu-ladder-macros.tex"):
+        (out / name).unlink(missing_ok=True)
+
+    def runs(count):
+        return "one run" if count == 1 else f"{count} runs"
+
+    def rows(workload, version):
+        return sorted((r for r in summary["table"] if r["workload"] == workload and r["version"] == version),
+                      key=lambda r: r["threads"] or 0)
+
+    def newcommand(name, value):
+        return rf"\newcommand{{\{name}}}{{{value}}}"
+
+    allowed = summary["settings"]["cpus_allowed"]
+    scaling, gpu = rows("scaling", "cpu"), rows("scaling", "gpu-serial")
+    if scaling and gpu and scaling[0]["threads"] == 1 and scaling[-1]["threads"] == allowed > 1:
+        one, top = scaling[0], scaling[-1]
+        fewest, most = min(r["runs"] for r in scaling + gpu), max(r["runs"] for r in scaling + gpu)
+        write_csv(out / "cpu-scaling.csv", ["threads", "speedup"], [[r["threads"], r["speedup"]] for r in scaling])
+        (out / "cpu-scaling-macros.tex").write_text("\n".join([
+            newcommand("cpuTopThreads", top["threads"]),
+            # Leave out labels that would overlap the last one (64 beside 72).
+            newcommand("cpuTicks", ",".join(str(r["threads"]) for r in scaling
+                                            if r is top or r["threads"] * 1.5 < top["threads"])),
+            newcommand("cpuScalingRuns", runs(fewest) if fewest == most else f"{fewest} to {most} runs")]) + "\n")
+        tabular(out / "cpu-compare.tex", ["Version", "Tok/s", r"$\times$"],
+                [[label, f"{r['median_tokens_per_second']:.1f}", f"{one['median_s'] / r['median_s']:.1f}"]
+                 for label, r in (("CPU, 1 thread", one), (f"CPU, {top['threads']} threads", top),
+                                  ("GPU, optimized", gpu[0]))], "lrr")
+    else:
+        print("CPU scaling is not complete: skipping its slide")
+
+    full = {r["threads"]: r for r in rows("full", "cpu")}
+    if allowed > 1 and 1 in full and allowed in full:
+        write_csv(out / "cpu-ladder.csv", ["index", "tokens_per_second"],
+                  [[-2, full[1]["median_tokens_per_second"]], [-1, full[allowed]["median_tokens_per_second"]]])
+        (out / "cpu-ladder-macros.tex").write_text("\n".join([
+            newcommand("cpuLadderThreads", allowed), newcommand("cpuLadderOneRuns", runs(full[1]["runs"])),
+            newcommand("cpuLadderTopRuns", runs(full[allowed]["runs"]))]) + "\n")
+    else:
+        print("the full CPU workload is not complete: skipping the CPU bars")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("results", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--cpu", type=Path, help="cpu_baseline.py output directory or its summary.json")
     parser.add_argument("--prefix", default="", help="prefix for macro names, e.g. msi or vista")
     args = parser.parse_args()
     out = args.output
@@ -55,6 +105,12 @@ def main():
                   f"{r['slot_occupancy']:.2f}"] for r in ladder], "lrrrrrr")
         write_csv(out / f"{args.prefix}ladder.csv", ["index", "config", "tokens_per_second", "speedup"],
                   [[i, r["config"], r["tokens_per_second"], r["speedup_vs_serial_naive"]] for i, r in enumerate(ladder)])
+        steps = [[i, r["config"], r["tokens_per_second"]] for i, r in enumerate(ladder)]
+        last = next(i for i, name, _ in steps if name == "+cuda-graphs") if any(
+            name == "+cuda-graphs" for _, name, _ in steps) else len(steps) - 1
+        header = ["index", "config", "tokens_per_second"]
+        write_csv(out / f"{args.prefix}ladder-steps.csv", header, steps[:last + 1])
+        write_csv(out / f"{args.prefix}ladder-controls.csv", header, steps[last + 1:])
         by = {r["config"]: r for r in ladder}
         for name, (fixed, cont) in {"Naive": ("fixed-naive", "continuous-naive"),
                                     "Opt": ("fixed-optimized", "preset-optimized")}.items():
@@ -138,6 +194,8 @@ def main():
         rows = [line.split("\t") for line in stages_path.read_text().splitlines()[1:] if line.strip()]
         tabular(out / f"{args.prefix}stages.tex", ["Stage", "Status", "Seconds"], rows, "llr")
     (out / f"{args.prefix}macros.tex").write_text("\n".join(macros) + "\n")
+    if args.cpu:
+        cpu_tables(args.cpu, out)
     print(f"wrote {len(list(out.iterdir()))} files to {out}")
 
 

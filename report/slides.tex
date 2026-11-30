@@ -43,6 +43,15 @@
 \newcommand{\chead}{\rowcolor{cream}}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 
+% \slidelabel{x} in a frame lets the end notes print its number with \ref{sl:x}.
+\makeatletter
+\newcommand{\slidelabel}[1]{\edef\@currentlabel{\insertframenumber}\label{sl:#1}}
+\makeatother
+% CPU results appear only after report_tables.py --cpu has written them.
+\newif\ifcpuscaling \newif\ifcpuladder
+\IfFileExists{generated/cpu-scaling.csv}{\cpuscalingtrue\input{generated/cpu-scaling-macros}}{}
+\IfFileExists{generated/cpu-ladder.csv}{\cpuladdertrue\input{generated/cpu-ladder-macros}}{}
+
 \begin{document}
 
 {\setbeamercolor{background canvas}{bg=charcoal}
@@ -68,6 +77,7 @@
 \end{frame}
 
 \begin{frame}[label=targets]{Proposal Targets and Results on GH200}
+\slidelabel{targets}
 \vspace{0.4em}
 \begin{ctable}{L{4.0cm}L{6.2cm}L{2.2cm}}
 \chead \hl{Target} & \hl{Result} & \hl{Status} \\ \hline
@@ -82,6 +92,7 @@
 \end{frame}
 
 \begin{frame}[label=architecture]{Architecture}
+\slidelabel{architecture}
 \centering
 \begin{tikzpicture}[>=Stealth, font=\scriptsize, scale=0.83, transform shape,
   box/.style={draw=gray!60, rounded corners=3pt, fill=white, align=center, minimum height=0.85cm, text width=2.6cm},
@@ -128,6 +139,7 @@
 \end{frame}
 
 \begin{frame}[label=batching]{Fixed vs Continuous Batching}
+\slidelabel{batching}
 \centering
 \begin{tikzpicture}[x=0.55cm, y=0.42cm]
 \node[anchor=east] at (-0.3, 4.5) {\small fixed};
@@ -147,6 +159,7 @@ continuous batching needs \hl{420}, raising slot occupancy from 0.39 to 0.82.\pa
 \end{frame}
 
 \begin{frame}[label=contributions]{Team contributions}
+\slidelabel{contributions}
 \vspace{0.2em}
 \small
 \begin{ctable}{L{2.7cm}L{6.4cm}L{3.5cm}}
@@ -158,21 +171,37 @@ continuous batching needs \hl{420}, raising slot occupancy from 0.39 to 0.82.\pa
 \end{ctable}
 \end{frame}
 
-\begin{frame}[label=ladder]{Throughput on the GH200}
-\centering
-\pgfplotstableread[col sep=comma]{generated/ladder.csv}\laddertable
-\begin{tikzpicture}
-\begin{axis}[width=0.98\textwidth, height=4.6cm, ybar, bar width=10pt, ymin=0,
-  ylabel={tokens/s}, xtick=data, xticklabels={Serial,Fixed,Continuous,GPU select,Fast attention,Fused norm,Fused GEMM,cuBLASLt,Batched prefill,CUDA graphs,Custom GEMM,Fused output,Opt.\ preset,Opt.\ fixed,Opt.\ serial},
-  xticklabel style={rotate=40, anchor=east, font=\scriptsize}, nodes near coords,
+\pgfplotsset{ladder/.style={width=0.98\textwidth, height=5.4cm, ybar, bar width=16pt, bar shift=0pt, ymin=0,
+  ylabel={tokens/s}, xticklabel style={rotate=40, anchor=east, font=\scriptsize}, nodes near coords,
   nodes near coords style={font=\tiny, /pgf/number format/fixed, /pgf/number format/precision=0},
-  enlarge x limits=0.04, axis lines*=left, ymajorgrids, grid style={gray!20}]
-\addplot[fill=contc!80, draw=none] table[x=index, y=tokens_per_second] {\laddertable};
+  axis lines*=left, ymajorgrids, grid style={gray!20}}}
+% Beamer splits a frame at each \end, so choose the chart outside the frame.
+\ifcpuladder
+\pgfplotsset{ladder bars/.style={xmin=-2.6, xmax=9.6, xtick={-2,-1,0,1,2,3,4,5,6,7,8,9},
+  xticklabels={CPU 1 thread,CPU \cpuLadderThreads\ threads,Serial,Fixed,Continuous,GPU select,Fast attention,Fused norm,Fused GEMM,cuBLASLt,Batched prefill,CUDA graphs}}}
+\newcommand{\cpubars}{%
+  \addplot[fill=gray, draw=none] table[x=index, y=tokens_per_second, col sep=comma] {generated/cpu-ladder.csv};
+  \draw[dashed, gray] (axis cs:-0.5,0) -- (axis cs:-0.5,7400);}
+\else
+\pgfplotsset{ladder bars/.style={xmin=-0.6, xmax=9.6, xtick={0,1,2,3,4,5,6,7,8,9},
+  xticklabels={Serial,Fixed,Continuous,GPU select,Fast attention,Fused norm,Fused GEMM,cuBLASLt,Batched prefill,CUDA graphs}}}
+\newcommand{\cpubars}{}
+\fi
+\begin{frame}[label=ladder]{Throughput on the GH200}
+\slidelabel{ladder}
+\centering
+\begin{tikzpicture}
+\begin{axis}[ladder, ladder bars]
+\cpubars
+\addplot[fill=contc!80, draw=none] table[x=index, y=tokens_per_second, col sep=comma] {generated/ladder-steps.csv};
 \end{axis}
 \end{tikzpicture}
 \end{frame}
 
+\ifcpuscaling\input{slides-cpu}\fi
+
 \begin{frame}[label=load]{Continuous batching under load}
+\slidelabel{load}
 \begin{columns}[T]
 \column{0.40\textwidth}
 \normalsize
@@ -213,6 +242,7 @@ At 1.5$\times$ load, throughput was 6,213 tokens/s for continuous batching versu
 \end{frame}
 
 \begin{frame}[label=cache-component]{Cache fusion component results}
+\slidelabel{cache-component}
 \begin{columns}[T]
 \column{0.62\textwidth}
 \includegraphics[width=\linewidth]{figures/cache-fusion.pdf}
@@ -231,6 +261,7 @@ Memory, race and synchronization checks found no errors.\par
 \end{frame}
 
 \begin{frame}[label=cache-model]{Cache fusion in the full model}
+\slidelabel{cache-model}
 \small
 \begin{compacttable}{L{4.0cm}rrL{3.4cm}}
 \chead \hl{Control} & \hl{Separate} & \hl{Fused} & \hl{Finding} \\ \hline
@@ -244,7 +275,7 @@ Continuous, 4 slots (tokens/s) & 2360.6 & 2333.2 & $-$1.16\%, overlapping ranges
 \textbf{Small whole-engine effect}
 \begin{itemize}\setlength{\itemsep}{0.15em}
 \item Reuse and graph-switching checks passed with the model, and memcheck reported zero errors
-\item However, one output differed in the continuous 16-slot run, which also used different prefill groups
+\item Output tokens changed in two fused runs, one with 1 slot and one with 16. Runs without fusion can change too (slide~\ref{sl:risks})
 \item We found no consistent continuous-batching gain, so fusion remains experimental
 \end{itemize}
 \note{Sources are in docs/validation-results/vista-cache-model-20261130. The fixed control is in report.json, with partial continuous results in end-to-end-gemm-fused-full/report.json and memory checks in contracts-memcheck.log. Fixed-control throughput ranges are 3896.9--3900.6 and 3916.0--3920.2 tok/s. We have not established that differing groups caused the numerical mismatch.}
@@ -274,6 +305,7 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \end{frame}
 
 \begin{frame}[label=risks]{Risks and results}
+\slidelabel{risks}
 \vspace{0.2em}
 \small
 \renewcommand{\arraystretch}{1.05}
@@ -284,16 +316,18 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \textbf{Decode performance} & Replaced the attention bottleneck with grouped-query attention & \ok{15--42$\times$ faster} \\ \hline
 \textbf{Concurrency bugs} & CPU and GPU sanitizer checks on the tested cases & \ok{0 reported errors} \\ \hline
 \textbf{Vista GPU access} & Developed on the laptop and ran benchmarks on Vista & \ok{Runs completed} \\ \hline
-\textbf{Run repeatability} & Prefill groups and one output differed in a 16-slot cache-fusion run. The cause is unresolved & \meh{Still open} \\ \hline
+\textbf{Run repeatability} & 5 of 15 setups gave different tokens across three identical runs, before cache fusion. The cause is unresolved & \meh{Still open} \\ \hline
 \end{compacttable}\par
 \end{frame}
 
 \begin{frame}[label=replay]{Demo of recorded runs}
+\slidelabel{replay}
 \centering
 \includegraphics[height=0.66\textheight,keepaspectratio]{figures/demo-replay.png}
 \end{frame}
 
 \begin{frame}[label=walkthrough]{Live Demo}
+\slidelabel{walkthrough}
 \begin{columns}[T]
 \column{0.60\textwidth}
 \includegraphics[width=\linewidth]{figures/demo-attention.png}
@@ -318,7 +352,7 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \item Keeping the original kernels made it easier to compare results and debug changes
 \item Our FP32 token check passed with custom GEMM, although some BF16 logits still exceeded tolerance
 \item Cache fusion sped up individual operations but gave only a small fixed-batch gain
-\item Next we need a repeatable admission schedule to study the remaining numerical differences
+\item Next we need to find out why output tokens can change between identical runs
 \end{itemize}
 \end{frame}
 
@@ -347,32 +381,46 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \texttt{github.com/AndrewYin04/llm-inference-engine}
 \end{frame}
 
+\begin{frame}[label=controls]{Backup: kernel and scheduling controls}
+\slidelabel{controls}
+\centering
+\begin{tikzpicture}
+\begin{axis}[ladder, bar width=26pt, xmin=9.4, xmax=14.6, xtick={10,11,12,13,14},
+  xticklabels={Custom GEMM,Fused output,Opt.\ preset,Opt.\ fixed,Opt.\ serial}]
+\addplot[fill=contc!80, draw=none] table[x=index, y=tokens_per_second, col sep=comma] {generated/ladder-controls.csv};
+\end{axis}
+\end{tikzpicture}
+\end{frame}
+
 \begin{frame}[label=notes-setup]{Setup and team notes}
 \normalsize
 \begin{itemize}\setlength{\itemsep}{0.8em}
-\item \textbf{Slides 3 and 5} compare continuous and fixed batching on the GH200 with 64 requests and 5,571 output tokens. Results are medians of three runs. The timeline on slide 5 is a schematic.
-\item \textbf{Slide 4} shows the additions since the midpoint. These include continuous batching, GPU token selection, fused kernels and graphs.
-\item \textbf{Slide 6} reports the team contributions. Fused normalization and projections reduced launches from 16 to 10 per layer.
+\item \textbf{Slides \ref{sl:targets} and \ref{sl:batching}} compare continuous and fixed batching on the GH200 with 64 requests and 5,571 output tokens. Results are medians of three runs. The timeline on slide~\ref{sl:batching} is a schematic.
+\item \textbf{Slide \ref{sl:architecture}} shows the additions since the midpoint. These include continuous batching, GPU token selection, fused kernels and graphs.
+\item \textbf{Slide \ref{sl:contributions}} reports the team contributions. Fused normalization and projections reduced launches from 16 to 10 per layer.
 \item We used OpenAI Codex and Anthropic Claude Code. \texttt{AI\_LOG.md} records their assistance.
 \end{itemize}
 \end{frame}
 
 \begin{frame}[label=notes-measurements]{Measurement notes}
-\normalsize
-\begin{itemize}\setlength{\itemsep}{0.8em}
-\item \textbf{Slide 7} uses GH200 results from 64 requests and the median of three runs. The first ten bars add successive changes and the last five are controls.
-\item \textbf{Slide 8} has one run per policy at each load.
-\item \textbf{Slide 10} shows Tu's GH200 cache experiments from Nov.~30. Four processes ran 31 paired samples per case, and the whiskers show run ranges for component latency.
-\item \textbf{Slide 11} uses 64 requests and 5,571 output tokens on the GH200, with five pairs per completed control. These runs use cuBLAS fused projections with graphs enabled.
+\small
+\begin{itemize}\setlength{\itemsep}{0.5em}
+\item \textbf{Slides \ref{sl:ladder} and \ref{sl:controls}} use GH200 results from 64 requests and the median of three runs. On slide~\ref{sl:ladder}, each orange bar after the first adds one change. Slide~\ref{sl:controls} has the controls.
+\ifcpuladder\item \textbf{CPU bars on slide \ref{sl:ladder}} use the same 64 requests, one at a time, with Hugging Face in BF16. They show \cpuLadderOneRuns\ with 1 thread and \cpuLadderTopRuns\ with \cpuLadderThreads\ threads (median). The dashed line marks a change of both hardware and program.\fi
+\ifcpuscaling\item \textbf{Slide \ref{sl:cpu}} uses the first 8 of those requests and the median of \cpuScalingRuns\ per point. Timing leaves out model loading and warm-up.\fi
+\item \textbf{Slide \ref{sl:load}} has one run per policy at each load.
+\item \textbf{Slide \ref{sl:cache-component}} shows Tu's GH200 cache experiments from Nov.~30. Four processes ran 31 paired samples per case, and the whiskers show run ranges for component latency.
+\item \textbf{Slide \ref{sl:cache-model}} uses 64 requests and 5,571 output tokens on the GH200, with five pairs per completed control. These runs use cuBLAS fused projections with graphs enabled.
 \end{itemize}
 \end{frame}
 
 \begin{frame}[label=notes-validation-demo]{Validation and demo notes}
 \normalsize
 \begin{itemize}\setlength{\itemsep}{0.8em}
-\item \textbf{Slide 13} refers to numerical checks that count near ties separately. Close BF16 scores can lead kernels to pick different tokens.
-\item \textbf{Slide 14} replays two GH200 runs with the same 64 requests. Continuous batching has finished by 4.96\,s while fixed batching is still running. We reconstructed the slot lanes from request timings.
-\item \textbf{Slide 15} uses Tu's GH200 attention fixture to compare both kernels across six cases. The walkthrough replays recorded results without running inference.
+\item \textbf{Slide \ref{sl:risks}} counts near ties separately in its numerical checks. Close BF16 scores can lead kernels to pick different tokens.
+\item \textbf{Run repeatability} comes from the Nov.~28 GH200 suite, with three runs per setup. The three runs of the headline preset matched. With the same preset and 1 slot, one run changed 17 of 64 requests, so prefill grouping cannot explain that case.
+\item \textbf{Slide \ref{sl:replay}} replays two GH200 runs with the same 64 requests. Continuous batching has finished by 4.96\,s while fixed batching is still running. We reconstructed the slot lanes from request timings.
+\item \textbf{Slide \ref{sl:walkthrough}} uses Tu's GH200 attention fixture to compare both kernels across six cases. The walkthrough replays recorded results without running inference.
 \end{itemize}
 \end{frame}
 

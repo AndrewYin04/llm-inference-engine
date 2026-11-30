@@ -1,0 +1,27 @@
+% Included by slides.tex once the CPU scaling data exists.
+\begin{frame}[label=cpu]{CPU scaling and the GPU}
+\slidelabel{cpu}
+\begin{columns}[T]
+\column{0.54\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=0.97\linewidth, height=5.9cm, xmode=log, ymode=log, log basis x=2, log basis y=2,
+  xlabel={CPU threads}, ylabel={speedup over 1 thread}, xtick/.expanded={\cpuTicks}, log ticks with fixed point,
+  legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west},
+  ymajorgrids, grid style={gray!20}, axis lines*=left]
+\addplot[burnt, mark=*] table[x=threads, y=speedup, col sep=comma] {generated/cpu-scaling.csv};
+\addplot[gray, dashed, domain=1:\cpuTopThreads] {x};
+\legend{measured, ideal}
+\end{axis}
+\end{tikzpicture}
+\column{0.44\textwidth}
+\small
+\input{generated/cpu-compare}
+
+\vspace{0.8em}
+\normalsize
+\begin{itemize}\setlength{\itemsep}{0.4em}
+\item All three run the same 8 requests, one at a time
+\item The CPU runs Hugging Face and the GPU runs our engine
+\end{itemize}
+\end{columns}
+\end{frame}

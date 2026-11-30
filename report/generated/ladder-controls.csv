@@ -1,0 +1,6 @@
+index,config,tokens_per_second
+10,custom-gemm,3660.024371308002
+11,custom-fused-output,3355.814835050099
+12,preset-optimized,7404.060028211343
+13,fixed-optimized,4103.211799236801
+14,serial-optimized,717.9215069627437
