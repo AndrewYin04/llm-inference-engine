@@ -1,6 +1,6 @@
 # Tu's cache follow-up: run and evaluate
 
-Prepared November 30, 2026 on `feature/tu-cache-followup`. **Model-free fusion and stale-tail checks, repeated component timings and sanitizers passed on GH200.** The [reviewed evidence](validation-results/vista-cache-fusion-20261130/README.md) includes raw reports, logs and checked source hashes. Tu also reported a passing full CUDA build, three CTest suites and both independent attention fixtures; those newer logs still need archiving. Model-backed release/reuse, graph switching and end-to-end performance remain pending checkpoint access. The production optimized preset does not enable this experiment.
+Prepared November 30, 2026 on `feature/tu-cache-followup`. **Model-free checks, model-backed contracts/graph switching and model-backed memcheck pass in the recorded cases.** See the [component evidence](validation-results/vista-cache-fusion-20261130/README.md) and [reviewed model-backed evidence](validation-results/vista-cache-model-20261130/README.md). A five-pair fixed 16-slot control with cuBLAS fused projections gives a small 1.0054x throughput ratio with identical tokens. Continuous-batching comparisons show no consistent benefit and include unresolved token differences with differing prefill groups. Keep fusion opt-in; the optimized preset remains unchanged. Historical preparation/diagnostic notes below describe how these experiments were developed; the evidence READMEs give current results.
 
 ## What is implemented
 

@@ -54,3 +54,7 @@ Paged allocation is a larger extension: it requires a page pool, per-request tab
 ## November 30 implementation follow-up
 
 The reuse tests and optional RoPE/KV-store fusion are now implemented on `feature/tu-cache-followup`, with model-free byte checks, sanitizer commands and paired end-to-end measurements. [Run instructions and current validation limits](tu-cache-followup.md) describe the pending GPU acceptance checks. Paging remains a scoped future extension.
+
+## Reviewed model-backed outcome
+
+The [November 30 model-backed record](validation-results/vista-cache-model-20261130/README.md) now includes passing long-to-short reuse, graph switching and memcheck checks, with logged near-tie qualifications. The fixed 16-slot control measures about 0.54% higher throughput. Continuous comparisons do not establish a consistent end-to-end benefit and retain repeatability failures with differing prefill groups. This is a completed bounded cache experiment with a clear component gain and limited overall impact; fusion remains optional. Historical proposed tasks above should be read with this result in mind.
