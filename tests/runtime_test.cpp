@@ -240,6 +240,37 @@ void continuous_failure_cleanup()
     require(failed && executor.active.empty(), "decode error must propagate and release requests");
 }
 
+void result_callback_failure_cleanup()
+{
+    struct CallbackFailure {};
+
+    for (auto policy : {Policy::fixed, Policy::continuous}) {
+        FakeExecutor executor;
+        executor.scripts = {{1, {11, 12}}, {2, {21, 22, 23}}};
+        BoundedQueue<Request> requests(2);
+        require(requests.push({1, {7}, 2}), "queue rejected the first request");
+        require(requests.push({2, {7}, 3}), "queue rejected the second request");
+        SchedulerOptions options;
+        options.policy = policy;
+        options.max_active = 2;
+
+        bool failed = false;
+        try {
+            run_scheduler(executor, requests, options, [&](const Result& result) {
+                require(result.id == 1, "the shorter request must complete first");
+                require(executor.active.size() == 1 && executor.active.contains(2),
+                        "the completed request must be released before reporting its result");
+                throw CallbackFailure{};
+            });
+        } catch (const CallbackFailure&) {
+            failed = true;
+        }
+        require(failed, "the scheduler must propagate a result callback failure");
+        require(executor.active.empty(), "callback failure must release the remaining request");
+        require(requests.drained(), "callback failure must close the input queue");
+    }
+}
+
 void continuous_waits_for_late_requests()
 {
     // Request 9 arrives after the scheduler has emptied the queue once.
@@ -332,6 +363,7 @@ int main()
         decode_steps_compare();
         ignore_eos_runs_to_length();
         continuous_failure_cleanup();
+        result_callback_failure_cleanup();
         continuous_waits_for_late_requests();
         fixed_timeout_starts_partial_group();
         queue_operations();
