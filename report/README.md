@@ -1,9 +1,8 @@
 # Report and slides
 
-`paper.tex` is the report source. `slides.tex` contains the complete Beamer
-deck. The outputs are `paper.pdf`, `slides.pdf` with all 18 slides, and
-`slides-present.pdf` with the optional slides omitted from the presentation.
-Both slide exports use the same content and preserve its order.
+`paper.tex` is the report source and `slides.tex` contains the Beamer deck.
+The outputs are `paper.pdf` and `slides.pdf`. The deck includes all 18 main
+slides followed by three slides with setup, measurement and demo notes.
 
 ## Build
 
