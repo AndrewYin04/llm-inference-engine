@@ -1,0 +1,70 @@
+["/work/11856/tud/vista/llm-cache-followup/build-cache-followup/inference", "--model", "/work/11856/tud/vista/models/Llama-3.2-1B-Instruct", "--input", "/work/11856/tud/379k-transformers/results/tud/cache-model-20261130-142647/end-to-end-gemm-fused-full/requests.json", "--output", "/work/11856/tud/379k-transformers/results/tud/cache-model-20261130-142647/end-to-end-gemm-fused-full/slots-1-separate-0.jsonl", "--policy", "continuous", "--batch-size", "1", "--ignore-eos", "--warmup", "--preset", "optimized", "--gemm", "fused"]
+{
+  "batch_size": 1,
+  "batch_timeout_ms": null,
+  "decode_ms": 7337.503192000006,
+  "decode_steps": 5507,
+  "device": "NVIDIA GH200 120GB",
+  "elapsed_ms": 7479.999814,
+  "engine": {
+    "attention": "fast",
+    "cuda_graphs": true,
+    "fused_norm": true,
+    "fused_rope_cache": false,
+    "gemm": "fused",
+    "op_timing": false,
+    "output": "gpu"
+  },
+  "executor_busy_fraction": 0.9995188577420473,
+  "executor_idle_ms": 3.598943999993935,
+  "gpu_busy_ms": 7427.41071999073,
+  "gpu_decode": {
+    "calls": 5507,
+    "gpu_ms": 7289.372640371323,
+    "op_ms": {},
+    "rows": 5507
+  },
+  "gpu_prefill": {
+    "calls": 64,
+    "gpu_ms": 138.03807961940765,
+    "op_ms": {},
+    "rows": 7229
+  },
+  "host_overhead_ms": 48.99015000927557,
+  "ignore_eos": true,
+  "load_ms": 323.102635,
+  "mean_decode_batch": 1.0,
+  "model_dir": "/work/11856/tud/vista/models/Llama-3.2-1B-Instruct",
+  "output_tokens": 5571,
+  "p95_total_ms": 6983.107947,
+  "prefill": "batched",
+  "prefill_calls": 64,
+  "prefill_ms": 138.897678,
+  "queue_ms": {
+    "max": 7338.577261,
+    "mean": 3671.9162424062515,
+    "p50": 3649.121323,
+    "p95": 6908.264272,
+    "p99": 7338.577261
+  },
+  "requests": 64,
+  "scheduler": "continuous_batch",
+  "slot_occupancy": 1.0,
+  "status": "completed",
+  "tokens_per_second": 744.786114776767,
+  "total_ms": {
+    "max": 7479.979463,
+    "mean": 3788.74616440625,
+    "p50": 3778.017452,
+    "p95": 6983.107947,
+    "p99": 7479.979463
+  },
+  "ttft_ms": {
+    "max": 7340.335262,
+    "mean": 3674.0865186250007,
+    "p50": 3650.803198,
+    "p95": 6911.116696,
+    "p99": 7340.335262
+  },
+  "warmup_ms": 51.324891
+}

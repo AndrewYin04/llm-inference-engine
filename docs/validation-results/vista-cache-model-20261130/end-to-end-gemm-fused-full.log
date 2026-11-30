@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/work/11856/tud/vista/llm-cache-followup/python/cache_experiment.py", line 138, in <module>
+    main()
+  File "/work/11856/tud/vista/llm-cache-followup/python/cache_experiment.py", line 116, in main
+    raise ValueError("generated tokens differ between paired runs; inspect numerical evidence before reporting performance")
+ValueError: generated tokens differ between paired runs; inspect numerical evidence before reporting performance
