@@ -53,7 +53,7 @@ def display(config, request, result=None, message="Waiting for result"):
             answer = answer[-available:]
         lines.extend(answer)
         lines.extend([""] + footer)
-    print("\033[H" + "\n".join(lines) + "\033[J", end="", flush=True)
+    print("\033[H" + "\033[K\n".join(lines) + "\033[J", end="", flush=True)
 
 
 def view(directory, index):

@@ -146,6 +146,9 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                 self.assertEqual(partial["text"], "answer")
                 self.assertEqual((output / "engine.jsonl").read_text(), "")
                 self.wait_for(lambda: "answer" in self.rendered(output))
+                rows = self.rendered(output).splitlines()
+                self.assertIn("Generating", rows)
+                self.assertEqual([row for row in rows if row.startswith("answer")], ["answer"])
                 self.assertFalse((output / "answer-44.json").exists())
                 requests = json.loads((output / "requests.json").read_text())
                 self.assertEqual([row["max_new_tokens"] for row in requests], [limit] * 4)
@@ -169,7 +172,11 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                 self.assertEqual(json.loads((output / "status.json").read_text())["status"], "completed")
                 for index, request_id in enumerate((11, 22, 33, 44)):
                     self.wait_for(lambda: f"answer {request_id}" in self.rendered(output, index))
-                    self.assertIn(f"Finished {100 + request_id:.1f} ms", self.rendered(output, index))
+                    rows = self.rendered(output, index).splitlines()
+                    self.assertIn("Answer complete", rows)
+                    self.assertIn(f"Finished {100 + request_id:.1f} ms after run start", rows)
+                    self.assertEqual([row for row in rows if row.startswith("answer")], [f"answer {request_id}"])
+                    self.assertEqual(rows.count(f"Full text: answer-{request_id}.json"), 1)
 
     def test_long_answer_scrolls_while_generating_and_is_saved_in_full(self):
         self.env.update(DEMO_TEST_LONG="1", DEMO_TEST_HOLD="tail")
@@ -180,6 +187,7 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         self.assertIn("Prompt 11", screen)
         self.assertIn("Request 11", screen)
         self.assertNotIn("Line 00", screen)
+        self.assertIn("Generating", screen.splitlines())
         partial = json.loads((output / "answer-11.json").read_text())
         self.assertIsNone(partial["finish_reason"])
         self.assertIn("Line 00", partial["text"])
@@ -191,6 +199,12 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         answer = json.loads((output / "answer-11.json").read_text())
         self.assertEqual(answer["text"], partial["text"])
         self.assertEqual(answer["finish_reason"], "eos")
+        self.wait_for(lambda: "Answer complete" in self.rendered(output))
+        rows = self.rendered(output).splitlines()
+        self.assertIn("Answer complete", rows)
+        self.assertIn("Answer", rows)
+        self.assertEqual(rows.count("End of answer"), 1)
+        self.assertEqual(rows.count("Full text: answer-11.json"), 1)
 
     def test_failed_engine_preserves_completed_answer_and_reports_failure(self):
         self.env["DEMO_TEST_FAIL"] = "1"
