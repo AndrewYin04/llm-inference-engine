@@ -1,22 +1,30 @@
 \section{Reproducing our results}
 \label{sec:reproduction}
-Repository: \url{https://github.com/AndrewYin04/llm-inference-engine}.
-The report candidate is tagged \path{final-review-20261130}; the team must
-select the submitted tag after review. Main headline evidence is job 1177672
-(source hash \path{a86e411}); cache-model evidence records \path{fe7f4dd}.
-History restacking can make old hashes unavailable; archives include source
-and binary hashes. Tu rebuilt the CUDA targets and passed CTest/reference
-fixtures from a fresh personal sparse checkout on Vista; an exact final-tag
-fresh-clone CUDA rerun still requires a team sign-off.
+The repository is \url{https://github.com/AndrewYin04/llm-inference-engine}.
+Main contains the engine, report, and recorded results. The optional cache
+fusion implementation remains on \path{feature/tu-cache-followup}. The review
+tag \path{final-review-20261130} selects that experimental code and the report
+candidate. The team still needs to choose the submitted tag and complete a
+fresh-clone CUDA run at that exact revision on Vista.
 
-On a Vista login node, clone and select the candidate tag. Download the
-licensed model with approved Hugging Face access, pinned to revision
-\path{898999bd25b40516fce5a5b8f0948f4c81c650bc}. Keep weights outside Git.
-The README contains the exact \texttt{hf download} command. Request one node
-with one \path{gh-dev} node, charge code \path{TRA25006}, and a two-hour
-\path{idev} session; the full command is in the runbook. On that node:
+The headline evidence comes from job 1177672, with source hash
+\path{a86e411}. The cache-model records identify \path{fe7f4dd}. The archives
+retain source and binary hashes even if an old Git hash is unavailable after
+history restacking. Tu rebuilt the CUDA targets and passed CTest and reference
+fixtures from a fresh personal sparse checkout, but that run does not replace
+the final-tag rehearsal.
+
+On a Vista login node, clone the repository and check out the review tag.
+Download the licensed model using approved Hugging Face access and revision
+\path{898999bd25b40516fce5a5b8f0948f4c81c650bc}. Keep the weights outside Git.
+The README gives the \texttt{hf download} command. Then request one node in
+\path{gh-dev} using charge code \path{TRA25006} and a two-hour \path{idev}
+session. The complete allocation command is in \path{docs/vista-runbook.md}.
+On the allocated node, set \texttt{MODEL\_DIR} to the downloaded checkpoint
+directory and run the following commands.
 {\footnotesize
 \begin{verbatim}
+MODEL_DIR=/path/to/llama-1b
 module load gcc/13.2.0 cuda/12.5 python3
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CUDA_ARCHITECTURES=90
@@ -27,34 +35,34 @@ scripts/run_suite.sh --model "$MODEL_DIR" \
   --out results/fresh-suite
 \end{verbatim}
 }
-For references install \path{python/requirements.txt} in a virtual
-environment; missing dependencies yield SKIP, never a numerical pass. The
-full suite needs profiler tools and may be split across allocations with
-\path{--stages}; \path{scripts/vista_job.sbatch} runs it unattended.
-\path{docs/vista-runbook.md} records archive extraction and stages.
+Install \path{python/requirements.txt} in a virtual environment for the
+reference comparisons. Missing dependencies produce a SKIP result. The full
+suite also needs profiler tools and can be split across allocations with
+\path{--stages}. \path{scripts/vista_job.sbatch} runs it unattended.
+The Vista runbook covers the individual stages and archive extraction.
 
-Regenerate main tables using
-\path{python/report_tables.py}, passing the run directory and
-\path{report/generated} as its two arguments.
-The report's batch/context/phase figures, selected Nsight trace and cache
-fusion figure regenerate from committed evidence with
-\texttt{python3 python/report\_cache\_results.py}; this reads the archived
-job 1177672 summary/SQLite and Nov.~30 JSON reports directly. Figure filenames
-match their captions. Build both PDFs with \texttt{make -C report} after
-installing Tectonic; \path{report/README.md} lists dependencies and commands.
+Regenerate the main tables with \path{python/report_tables.py}, passing the
+run directory and \path{report/generated}. For the batch, context, phase,
+Nsight, and cache figures, run
+\texttt{python3 python/report\_cache\_results.py}. It reads the archived
+job 1177672 summary and SQLite trace together with the November~30 JSON
+records. Build the report and slides with Tectonic using the commands in
+\path{report/README.md}.
 
-For the cache follow-up use \path{scripts/run_cache_followup.sh} or the
-individual commands in \path{docs/vista-runbook.md}. To reproduce the
-passing fixed control, run \path{python/cache_experiment.py} with
-\texttt{--gemm fused}, \texttt{--policy fixed},
-\texttt{--slots 16}, and \texttt{--repeats 5} and new output
-paths. Preserve the failed continuous runs as evidence; do not overwrite them.
+On the cache experiment branch or review tag, use
+\path{scripts/run_cache_followup.sh} or the individual commands in the Vista
+runbook. The passing fixed control uses \path{python/cache_experiment.py}
+with \texttt{--gemm fused}, \texttt{--policy fixed}, \texttt{--slots 16},
+and \texttt{--repeats 5}. Write each run to a new output path so earlier
+results, including the failed continuous comparisons, remain available.
 The browser demo opens from \path{demo/dist/index.html} without dependencies.
 
-\paragraph{Sources and attribution.} tiny-vllm supplies adapted Apache-2.0
-code; nlohmann/json uses MIT; CUDA, cuBLAS and cuBLASLt use NVIDIA's licenses;
-Meta's checkpoint uses the Llama 3.2 Community License. \path{THIRD_PARTY.md}
-records details~\cite{nvidia,json,llama}. Orca introduced iteration scheduling, vLLM pages cache
-storage, Sarathi-Serve mixes prefill chunks with decode, and FlashAttention
-tiles attention computation~\cite{orca,vllm,sarathi,flashattention,tinyvllm}.
-Our fixed cache and serial prefill deliberately omit those broader features.
+\paragraph{Sources and attribution.} We adapted tiny-vllm under Apache-2.0.
+nlohmann/json uses MIT, CUDA and the cuBLAS libraries use NVIDIA's licenses,
+and the checkpoint uses the Llama 3.2 Community License.
+\path{THIRD_PARTY.md} records the details~\cite{nvidia,json,llama,tinyvllm}.
+Orca introduced iteration-level scheduling, vLLM uses paged cache storage,
+Sarathi-Serve mixes chunks of prefill with decode, and FlashAttention tiles
+attention computation~\cite{orca,vllm,sarathi,flashattention}. Our engine uses
+fixed cache slots and completes admitted prefill work before continuing
+decode.

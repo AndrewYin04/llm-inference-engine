@@ -27,18 +27,23 @@ of the reference's maximum, and every variant consumes the reference's tokens
 ties are counted and reported; the GTX 1650 Ti had none.
 
 The proposal's whole-model criterion, logits within $\mathrm{rtol}=0.02$ and
-$\mathrm{atol}=0.25$ of Hugging Face BF16, fails on some steps for every BF16
+$\mathrm{atol}=0.25$ of Hugging Face BF16, fails on some steps for each tested BF16
 implementation: on 24 chat prompts with 3 steps each, the original engine had
 59 of 72 steps within it and the optimized engine 54, although every greedy
 token matched. Table~\ref{tab:precision} shows why. Measured against an FP32
 run of the same model, Hugging Face's own BF16 result misses the fixed
-tolerance on more steps (20 of 72) than either engine. The observed BF16 differences are consistent with summation-order effects,
-but that does not prove every failed comparison harmless. We therefore added
-a separate characterization: the engine must be at least as close
-to FP32 as Hugging Face BF16, in mean logit error, steps within the fixed
-tolerance, and greedy tokens. Both engines meet it on both GPUs. We defined
-this criterion after the first measurement, so it should be read as a
-characterization, not a pre-registered test.
+tolerance on more steps (20 of 72) than either engine. The BF16 differences are consistent with changes in summation order,
+although the cause of every failed comparison is not established. We therefore
+compared each implementation with FP32 using mean logit error, the number of
+steps within the fixed tolerance, and greedy tokens. Both engines were at
+least as close to FP32 as Hugging Face BF16 on both GPUs. We chose this
+comparison after the initial results, so it supplements rather than replaces
+the original tolerance check.
+
+The optimized numerical configuration uses fast attention, fused norm, and
+\texttt{--gemm custom}. The headline GH200 throughput preset uses cuBLASLt.
+Thus the 72-step study validates its tested configuration and does not cover
+every combination of runtime options.
 
 \begin{table}
 \caption{BF16 implementations against FP32 Hugging Face on the GH200, 72 teacher-forced steps.}
@@ -69,7 +74,7 @@ Racecheck + synccheck / GH200 & All kernel variants in job 1176902; Nov.~30 six-
 \end{tabular}
 \end{table}
 
-\paragraph{New cache checks.} The fusion fixture requires byte-identical
+\paragraph{Cache experiment.} The separate cache branch's fusion fixture requires byte-identical
 QKV (including row padding), every cache element and attention outputs across
 six cases. The stale-tail test compares a clean cache with finite stale
 contents for four attention/fusion combinations, with packed prefill and
@@ -82,6 +87,6 @@ including with fusion disabled. Model-backed memcheck reports zero errors.
 \paragraph{Known limitation.} Exact full-model token equivalence across all
 continuous benchmark repeats is not established. At 16 slots, request~47
 differs at its fifth output token in one fused run. Its prefill group differs
-between those runs; the numerical cause remains unresolved. We preserve the
-failed artifacts and do not report that sweep as passing. The fixed-policy
-control has identical prefill groups and tokens in all ten runs.
+between those runs; the numerical cause remains unresolved. The failed run remains in the evidence. By comparison, the fixed-policy
+control uses identical prefill groups and produces identical tokens in all
+ten runs.

@@ -107,7 +107,8 @@ timed eight algorithms for every new prompt length, which doubled prefill
 time; tuning now covers only decode shapes, which recur every step.
 
 \begin{table}
-\caption{Best configuration on each GPU, same workload and binary source.}
+\caption{Best configuration on each GPU for the same workload. The GH200
+and laptop runs use the source revisions recorded in their evidence.}
 \label{tab:devices}
 \small
 \begin{tabular}{lrr}
@@ -202,7 +203,7 @@ one run/point. Load
 With requests arriving over time (Figure~\ref{fig:load}), continuous batching
 starts a new request within one decode step, while fixed batching makes it
 wait for the running group. Up to the measured capacity (load 1.0),
-continuous batching kept p95 time to first token at or below 0.01\,s against
+continuous batching kept p95 time to first token at about 11\,ms or less against
 0.27--0.70\,s for fixed batching, and p95 latency 31--51\% lower. Fixed
 batching's throughput stopped growing at about 3,360 tokens/s from load 0.75
 on, while continuous batching delivered 5,198 tokens/s at load 1.0 and 6,213
@@ -255,7 +256,7 @@ GPU execution. The input reader can overlap, but its exclusive CPU work and
 overlap fraction were not instrumented. We do not add overlapping CPU/GPU
 activity durations to infer wall time.
 
-\subsection{One optimization, start to finish}
+\subsection{Attention optimization}
 Attention was the main measured bottleneck: 7.20 of 9.3 ms per original
 instrumented decode step. Nsight Compute showed low active-warps and SM
 throughput with serialized context traversal. Grouping four query heads per
@@ -266,8 +267,8 @@ The follow-up profile identifies projections at 55\% and attention at 16\%
 of decode GPU time: the bottleneck moved. Those operation timings disable
 graph replay and should not be equated with the 1.5 ms graphed headline step.
 
-\paragraph{A bounded cache extension with limited overall impact.}
-RoPE and KV append still used separate launches. Tu's optional fused kernel
+\paragraph{Cache fusion.}
+RoPE and KV append still used separate launches. Tu's experimental fused kernel
 stores the same rounded rotated K directly to the cache while retaining
 Q/K outputs and copying V. Four GH200 runs compare six shapes with 31 paired
 samples each (three warmups, alternating AB/BA). At 16 decode rows/factor 8,
@@ -297,9 +298,9 @@ Continuous controls with the same projection backend complete five pairs at
 one and four slots, with throughput ratios 1.0048 and 0.9884 respectively.
 The four-slot ranges overlap. The 16-slot run fails exact tokens for one
 request and uses different prefill groups (50 versus 49). The original
-cuBLASLt-preset experiment also fails token equality. We retain both failed
-experiments; no consistent continuous-batching gain from fusion is established.
-The optimized preset therefore leaves this extension disabled.
+cuBLASLt-preset experiment also fails token equality. Neither experiment establishes a consistent continuous-batching gain from
+fusion. The experimental branch therefore keeps this option disabled in its
+optimized preset, and the kernel changes remain separate from main.
 
 \paragraph{Remaining limits.}
 

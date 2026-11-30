@@ -1,15 +1,16 @@
 \section{Against the proposal}
 \label{sec:proposal}
-The success criterion in Section~\ref{sec:summary} is quoted again here:
-\begin{quote}\small\input{generated/proposal-criterion}\end{quote}
+Against the proposal criterion quoted in Section~\ref{sec:summary}, the
+scheduler meets its capacity and performance goals while numerical agreement
+remains incomplete.
 Capacity and scheduling performance are \textbf{met} on the main GH200
 workload: 16 slots, 1.80$\times$ throughput and 0.56$\times$ p95 latency for
 continuous over fixed batching (64 requests, 5,571 output tokens, three-run
 medians). Numerical agreement is \textbf{partly met}: the original fixed BF16
-logit criterion fails on some teacher-forced steps. Passing a later FP32
-characterization does not retroactively meet that original criterion.
-A numerical target with broader coverage needs a tolerance specified before
-new tests, more prompts and lengths, and investigation of divergent runs.
+logit criterion fails on some teacher-forced steps. The later FP32 comparison helps explain these differences but does not meet
+the original tolerance requirement. Further validation needs a tolerance
+chosen before testing, more prompt lengths, and an explanation of the
+divergent runs.
 
 \begin{table*}[t]
 \caption{Proposal risks, retaining the proposal's wording, plus an unanticipated risk.}
@@ -21,7 +22,7 @@ Numerical differences cause incorrect output. & Partly & RoPE factor corrected; 
 Full-model integration leaves no time for performance work. & Partly & Integration and reference work took substantial effort, but the final suite includes kernel and full-engine measurements. Kept a small model and component fixtures. \\
 The improved scheduler provides little benefit. & Partly & Large GH200 gain on the mixed workload; smaller gains under arrival-limited load and on the laptop GPU. Reported both devices and load sweeps. \\
 Vista GPU access is unavailable or delayed. & Yes & Used GTX 1650 Ti development and unattended Vista jobs; shared persistent storage does not reserve a GPU node. \\
-Work concentrates on one member. & Partly & Integration commits/merges concentrate on one account. Kept proposal-based owned areas and bounded validation tasks; commit authorship alone does not establish all team work. \\
+Work concentrates on one member. & Partly & Integration commits/merges concentrate on one account. Kept the proposal's division of responsibility and assigned focused tests. Commit authorship does not show all team work. \\
 Unanticipated: model access and run-to-run grouping & Yes & Hugging Face approval delayed Tu's full-model checks. Used model-free tests meanwhile, then preserved token failures and added fixed-backend/fixed-policy controls. \\
 \bottomrule
 \end{tabular}
@@ -29,7 +30,8 @@ Unanticipated: model access and run-to-run grouping & Yes & Hugging Face approva
 
 \paragraph{Scope.} We delivered more than the reduced-scope fallback:
 real-model multi-request generation and continuous batching both run.
-We added graphs, batched prefill, per-GPU presets and the optional cache
-fusion. Paging and chunked prefill remain future work. The originally
+We added graphs, batched prefill, and per-GPU presets. The optional cache
+fusion remains an experiment on a separate branch. Paging and chunked
+prefill remain future work. The originally
 estimated model footprint grew from approximately 1 GB to the supported
 2.47 GB BF16 checkpoint, with gated access and a model-specific license.
