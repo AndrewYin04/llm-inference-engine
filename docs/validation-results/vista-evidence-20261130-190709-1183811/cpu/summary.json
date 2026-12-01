@@ -1,0 +1,455 @@
+{
+  "settings": {
+    "model": "/scratch/11823/andrewyin/models/Llama-3.2-1B-Instruct",
+    "dtype": "float32",
+    "quick": false,
+    "cpus_allowed": 72,
+    "cpu": "Neoverse-V2",
+    "multi": 32,
+    "omp": "OMP_PLACES=cores OMP_PROC_BIND=close",
+    "engine": "/scratch/11823/andrewyin/llm-evidence-20261130-190709-1183811/results/evidence-20261130-190709-1183811/build/inference"
+  },
+  "table": [
+    {
+      "workload": "size-16",
+      "version": "cpu",
+      "threads": 1,
+      "runs": 3,
+      "median_s": 7.717462737113237,
+      "min_s": 7.698200652841479,
+      "max_s": 7.723782393150032,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 4.146440493468425,
+      "median_read_gb_per_s": 23.58798036936918
+    },
+    {
+      "workload": "size-16",
+      "version": "cpu",
+      "threads": 32,
+      "runs": 3,
+      "median_s": 0.8185319160111248,
+      "min_s": 0.8178261681459844,
+      "max_s": 0.8207812481559813,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 39.094382728461724,
+      "median_read_gb_per_s": 419.21899224304684
+    },
+    {
+      "workload": "size-16",
+      "version": "gpu-serial",
+      "threads": null,
+      "runs": 3,
+      "median_s": 0.044733396999999994,
+      "min_s": 0.042365769,
+      "max_s": 0.044819612,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 715.3492054269879
+    },
+    {
+      "workload": "size-64",
+      "version": "cpu",
+      "threads": 1,
+      "runs": 3,
+      "median_s": 8.894040670013055,
+      "min_s": 8.892418008996174,
+      "max_s": 8.908713781973347,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 3.597914737211678,
+      "median_read_gb_per_s": 23.485764617664717
+    },
+    {
+      "workload": "size-64",
+      "version": "cpu",
+      "threads": 32,
+      "runs": 3,
+      "median_s": 0.8791350389365107,
+      "min_s": 0.8560566098894924,
+      "max_s": 0.8872441330458969,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 36.399413722276826,
+      "median_read_gb_per_s": 419.52282292469783
+    },
+    {
+      "workload": "size-64",
+      "version": "gpu-serial",
+      "threads": null,
+      "runs": 3,
+      "median_s": 0.048261081,
+      "min_s": 0.048172186000000006,
+      "max_s": 0.048399133999999996,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 663.0601581427486
+    },
+    {
+      "workload": "size-128",
+      "version": "cpu",
+      "threads": 1,
+      "runs": 3,
+      "median_s": 10.446222980041057,
+      "min_s": 10.438159748911858,
+      "max_s": 10.508303069043905,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 3.0633081508158875,
+      "median_read_gb_per_s": 23.467929742632958
+    },
+    {
+      "workload": "size-128",
+      "version": "cpu",
+      "threads": 32,
+      "runs": 3,
+      "median_s": 0.9184940562117845,
+      "min_s": 0.9154940529260784,
+      "max_s": 0.9321998651139438,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 34.839637538842716,
+      "median_read_gb_per_s": 447.85577541935567
+    },
+    {
+      "workload": "size-128",
+      "version": "gpu-serial",
+      "threads": null,
+      "runs": 3,
+      "median_s": 0.049007507,
+      "min_s": 0.046552197,
+      "max_s": 0.049053464,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 652.9611881706205
+    },
+    {
+      "workload": "size-256",
+      "version": "cpu",
+      "threads": 1,
+      "runs": 3,
+      "median_s": 13.671214940957725,
+      "min_s": 13.623139601899311,
+      "max_s": 13.792796437162906,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 2.340684433548835,
+      "median_read_gb_per_s": 23.503535223984027
+    },
+    {
+      "workload": "size-256",
+      "version": "cpu",
+      "threads": 32,
+      "runs": 3,
+      "median_s": 1.032928426982835,
+      "min_s": 0.990224604960531,
+      "max_s": 1.0360156630631536,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 30.979881242567227,
+      "median_read_gb_per_s": 436.1945861489888
+    },
+    {
+      "workload": "size-256",
+      "version": "gpu-serial",
+      "threads": null,
+      "runs": 3,
+      "median_s": 0.049719985,
+      "min_s": 0.04954667,
+      "max_s": 0.049737169000000005,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 643.60437759585
+    },
+    {
+      "workload": "size-512",
+      "version": "cpu",
+      "threads": 1,
+      "runs": 3,
+      "median_s": 20.106091406894848,
+      "min_s": 20.033937403932214,
+      "max_s": 20.11934917489998,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 1.5915574714350724,
+      "median_read_gb_per_s": 23.52249912632545
+    },
+    {
+      "workload": "size-512",
+      "version": "cpu",
+      "threads": 32,
+      "runs": 3,
+      "median_s": 1.3294500468764454,
+      "min_s": 1.3156950599513948,
+      "max_s": 1.3627360020764172,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 24.07010332970711,
+      "median_read_gb_per_s": 435.90560530610253
+    },
+    {
+      "workload": "size-512",
+      "version": "gpu-serial",
+      "threads": null,
+      "runs": 3,
+      "median_s": 0.057768099999999996,
+      "min_s": 0.055637501,
+      "max_s": 0.058016458,
+      "output_tokens": 32,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 553.9389386183725
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 72,
+      "runs": 3,
+      "median_s": 17.581037961877882,
+      "min_s": 17.460878813872114,
+      "max_s": 18.350746629061177,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 42.37520000897742,
+      "median_read_gb_per_s": 424.1366771804347,
+      "speedup": 11.644233825612677,
+      "serial_fraction": 0.07300447813525737
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 64,
+      "runs": 3,
+      "median_s": 18.209384802961722,
+      "min_s": 18.174129099817947,
+      "max_s": 18.63772366102785,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 40.912969222267584,
+      "median_read_gb_per_s": 430.39296549159343,
+      "speedup": 11.242429062830396,
+      "serial_fraction": 0.07448761795403533
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 32,
+      "runs": 3,
+      "median_s": 19.844452562043443,
+      "min_s": 19.621642673853785,
+      "max_s": 20.007300835102797,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 37.54197792409573,
+      "median_read_gb_per_s": 419.64379883820163,
+      "speedup": 10.316118133520263,
+      "serial_fraction": 0.06780458028453518
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 16,
+      "runs": 3,
+      "median_s": 23.90476507600397,
+      "min_s": 23.691742015071213,
+      "max_s": 23.96675389702432,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 31.16533451097766,
+      "median_read_gb_per_s": 280.21118731396547,
+      "speedup": 8.563887420528483,
+      "serial_fraction": 0.05788736052777794
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 8,
+      "runs": 3,
+      "median_s": 34.80191290099174,
+      "min_s": 34.75602874113247,
+      "max_s": 35.06407377519645,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 21.406869275245214,
+      "median_read_gb_per_s": 168.81190563794704,
+      "speedup": 5.882369670525933,
+      "serial_fraction": 0.0514280188836292
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 4,
+      "runs": 3,
+      "median_s": 58.72802017093636,
+      "min_s": 58.18170144408941,
+      "max_s": 59.117840013001114,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 12.685597059658578,
+      "median_read_gb_per_s": 90.13953205655612,
+      "speedup": 3.4858610307178517,
+      "serial_fraction": 0.049164225113153805
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 2,
+      "runs": 3,
+      "median_s": 107.6388211150188,
+      "min_s": 107.32767312298529,
+      "max_s": 107.79923721100204,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 6.92129468051235,
+      "median_read_gb_per_s": 46.68587651758676,
+      "speedup": 1.9018948257183654,
+      "serial_fraction": 0.051582859869540476
+    },
+    {
+      "workload": "scaling",
+      "version": "cpu",
+      "threads": 1,
+      "runs": 3,
+      "median_s": 204.717716925079,
+      "min_s": 204.55542819900438,
+      "max_s": 205.10006886394694,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 3.639157427066507,
+      "median_read_gb_per_s": 23.83106909892783,
+      "speedup": 1.0
+    },
+    {
+      "workload": "scaling",
+      "version": "gpu-serial",
+      "threads": null,
+      "runs": 3,
+      "median_s": 1.0297346090000001,
+      "min_s": 1.029583762,
+      "max_s": 1.0854423670000002,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 723.4873854764261
+    },
+    {
+      "workload": "scaling",
+      "version": "gpu-continuous",
+      "threads": null,
+      "runs": 3,
+      "median_s": 0.35436886500000003,
+      "min_s": 0.35366311300000003,
+      "max_s": 0.362079199,
+      "output_tokens": 745,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 2102.329164837887
+    },
+    {
+      "workload": "full",
+      "version": "cpu",
+      "threads": 32,
+      "runs": 3,
+      "median_s": 136.79211445199326,
+      "min_s": 136.53522676695138,
+      "max_s": 140.2218448629137,
+      "output_tokens": 5571,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 40.72603177689109,
+      "median_read_gb_per_s": 432.1280417745394
+    },
+    {
+      "workload": "full",
+      "version": "gpu-serial",
+      "threads": null,
+      "runs": 3,
+      "median_s": 7.328585437,
+      "min_s": 7.326288725,
+      "max_s": 7.758472474,
+      "output_tokens": 5571,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 760.1739855379952
+    },
+    {
+      "workload": "full",
+      "version": "gpu-continuous",
+      "threads": null,
+      "runs": 3,
+      "median_s": 0.747828855,
+      "min_s": 0.746254643,
+      "max_s": 0.750769194,
+      "output_tokens": 5571,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 7449.565449035796
+    },
+    {
+      "workload": "full",
+      "version": "cpu",
+      "threads": 1,
+      "runs": 1,
+      "median_s": 1417.7694216631353,
+      "min_s": 1417.7694216631353,
+      "max_s": 1417.7694216631353,
+      "output_tokens": 5571,
+      "hosts": [
+        "c642-082.vista.tacc.utexas.edu"
+      ],
+      "median_tokens_per_second": 3.9294118739455226,
+      "median_read_gb_per_s": 23.75238316271436
+    }
+  ]
+}

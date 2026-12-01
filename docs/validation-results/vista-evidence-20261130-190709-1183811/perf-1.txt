@@ -1,0 +1,19 @@
+# started on Mon Nov 30 19:10:26 2026
+
+
+ Performance counter stats for '/home1/11823/andrewyin/multithreaded/llm-inference-engine/.venv-vista/bin/python python/cpu_baseline.py --model /scratch/11823/andrewyin/models/Llama-3.2-1B-Instruct --dtype float32 --child 1 --requests /scratch/11823/andrewyin/llm-evidence-20261130-190709-1183811/results/evidence-20261130-190709-1183811/perf-input.json --result /scratch/11823/andrewyin/llm-evidence-20261130-190709-1183811/results/evidence-20261130-190709-1183811/perf-run-1.json':
+
+    44,341,889,417      cycles                                                                
+    88,929,619,160      instructions                     #    2.01  insn per cycle            
+                                                  #    0.27  stalled cycles per insn   
+    30,933,052,103      cache-references                                                      
+     2,505,593,019      cache-misses                     #    8.10% of all cache refs         
+    24,442,659,671      stalled-cycles-backend           #   55.12% backend cycles idle       
+             6,809      context-switches                                                      
+
+      15.891297677 seconds time elapsed
+
+      12.780949000 seconds user
+       0.877704000 seconds sys
+
+
