@@ -12,18 +12,19 @@ The [Inference Observatory](demo/README.md) replays the measured GH200 fixed and
 
 ## Record live answers
 
-`python/terminal_demo.py` runs eight prompts through one shared engine with
+`python/terminal_demo.py` runs 16 prompts through one shared engine with
 four active slots. Four tmux panes show live answers and scroll to keep the
 newest text visible. A finished request's pane is reused when the scheduler
-admits another request. Full answers and timings are saved for all eight.
-A full-width scheduler strip below the answers shows all eight prompts in
-two rows as yellow **QUEUED**, cyan **SERVICING**, or green
+admits another request. Full answers and timings are saved for all 16.
+A full-width scheduler strip below the answers shows all 16 prompts in
+four rows as yellow **QUEUED**, cyan **SERVICING**, or green
 **DONE**. Servicing includes prefill and decode. Failed requests appear red.
 Each prompt has a live progress bar showing generated tokens against its limit.
 An answer that stops early at EOS turns green with its actual count; the bar
 does not estimate time remaining.
-Four waiting requests make the difference between fixed and continuous
-admission visible.
+The prompts mix short definitions with longer lists and explanations.
+Twelve requests initially wait behind the four active slots, making the
+difference between fixed and continuous admission visible.
 
 Run inside a Vista GPU allocation after loading the modules and activating
 the Python environment described in the [Vista runbook](docs/vista-runbook.md).
@@ -45,10 +46,10 @@ Use a fresh output directory for each run.
 To stop an unfinished run, detach with Ctrl-b then d and press Ctrl-C in the
 original terminal. Ctrl-C inside a pane stops only that viewer.
 
-Both commands use the same eight prompts, four slots, the baseline engine,
+Both commands use the same 16 prompts, four slots, the baseline engine,
 warmup, and a 512-token output limit for every prompt. `--max-new-tokens N`
 changes that common limit. Use `--preset optimized` on both to compare the
-faster engine, or `--prompts prompts.json` to supply eight `id` and `prompt`
+faster engine, or `--prompts prompts.json` to supply 16 `id` and `prompt`
 records. The common limit also overrides any limits in that file.
 `--batch-size` accepts 1–4 and defaults to 4. EOS remains enabled, so output lengths and
 completion order depend on the answers.

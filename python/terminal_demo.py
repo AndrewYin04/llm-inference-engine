@@ -18,11 +18,24 @@ PROMPTS = [
     {"id": 1, "prompt": "Define a mutex in one short sentence."},
     {"id": 2, "prompt": "Give ten practical tips for writing multithreaded C++ programs. Use a numbered list."},
     {"id": 3, "prompt": "Name three benefits of continuous batching. Be brief."},
-    {"id": 4, "prompt": "Explain prefill and decode in two short paragraphs."},
+    {"id": 4, "prompt": "Explain prefill and decode during transformer inference in two short paragraphs."},
     {"id": 5, "prompt": "What is a race condition? Answer in one sentence."},
     {"id": 6, "prompt": "Walk through a producer-consumer queue in C++ in five numbered steps."},
     {"id": 7, "prompt": "Name two reasons to use a thread pool. Be brief."},
     {"id": 8, "prompt": "Explain how the KV cache helps transformer inference in two short paragraphs."},
+    {"id": 9, "prompt": "What does CPU stand for? Give only the full name."},
+    {"id": 10, "prompt": "Describe how to debug a deadlock in a multithreaded C++ program. Give eight numbered steps, "
+                          "with a short explanation of what to check at each step."},
+    {"id": 11, "prompt": "Define memory bandwidth in one sentence."},
+    {"id": 12, "prompt": "Compare fixed and continuous batching for LLM inference in three paragraphs. Explain how "
+                          "each admits requests, what happens when a short request finishes, and how this affects waiting time."},
+    {"id": 13, "prompt": "Name two CPU synchronization primitives. No explanation."},
+    {"id": 14, "prompt": "Give six examples of performance problems in parallel programs. For each example, describe "
+                          "the symptom and one way to investigate it."},
+    {"id": 15, "prompt": "What does a GPU kernel do? Answer in one short sentence."},
+    {"id": 16, "prompt": "A team is benchmarking an inference engine with short and long requests. Explain how to make "
+                          "the comparison fair in three paragraphs. Cover warmup, identical inputs, repeated runs, "
+                          "throughput, and time to first token."},
 ]
 
 
@@ -64,7 +77,7 @@ def view(directory, index):
     config = json.loads((directory / "config.json").read_text(encoding="utf-8"))
     prompts = {request["id"]: request for request in config["prompts"]}
     request = config["prompts"][index]
-    display(config, request, message="Press Enter here to start all eight requests" if index == 0 else "Waiting for start")
+    display(config, request, message="Press Enter here to start all 16 requests" if index == 0 else "Waiting for start")
     (directory / f"ready-{index}").touch()
     if index == 0:
         while True:
@@ -110,7 +123,7 @@ def scheduler_view(directory):
     (directory / "ready-4").touch()
     while True:
         status = json.loads((directory / "status.json").read_text(encoding="utf-8"))
-        size = shutil.get_terminal_size((160, 11))
+        size = shutil.get_terminal_size((160, 15))
         states = [status["requests"][str(request["id"])] for request in config["prompts"]]
         counts = []
         for request in config["prompts"]:
@@ -119,8 +132,9 @@ def scheduler_view(directory):
         state = (status["status"], states, counts, size)
         if state != shown:
             width = max(1, (size.columns - 11) // 4)
-            spacer = size.lines >= 10
-            prompt_rows = max(0, min(2, (size.lines - 6 - 2 * int(spacer)) // 2))
+            row_count = (len(config["prompts"]) + 3) // 4
+            spacer = size.lines >= 4 * row_count + 1
+            prompt_rows = max(0, min(2, (size.lines - 1 - row_count * int(spacer)) // row_count - 2))
             summary = (f"{config['policy']} | {states.count('servicing')}/{config['batch_size']} servicing | "
                        f"{states.count('queued')} queued | {states.count('done')} done")
             if status["status"] == "waiting":
@@ -142,7 +156,7 @@ def scheduler_view(directory):
                 columns.append([heading] + [line.ljust(width) for line in prompt]
                                + [" " * width] * (prompt_rows - len(prompt)) + [progress])
             lines = [summary[:max(1, size.columns - 2)]] + ([""] if spacer else [])
-            for first in (0, 4):
+            for first in range(0, len(columns), 4):
                 if first and spacer:
                     lines.append("")
                 lines.extend(" | ".join(column[row] for column in columns[first:first + 4])
@@ -167,8 +181,8 @@ def run(args):
     if args.out.exists():
         raise ValueError("Output directory already exists; choose a new --out path")
     prompts = json.loads(args.prompts.read_text(encoding="utf-8")) if args.prompts else PROMPTS
-    if not isinstance(prompts, list) or len(prompts) != 8:
-        raise ValueError("The demo needs exactly eight prompts")
+    if not isinstance(prompts, list) or len(prompts) != 16:
+        raise ValueError("The demo needs exactly 16 prompts")
     if any(not isinstance(request, dict) for request in prompts):
         raise ValueError("Each prompt must be an object")
     prompts = [dict(request, max_new_tokens=args.max_new_tokens) for request in prompts]
@@ -218,7 +232,7 @@ def run(args):
             control("select-pane", "-t", pane, "-T", f"Live {index + 1} | {args.policy}")
             control("select-layout", "-t", "demo:0", "tiled")
         pane_command = shlex.join([sys.executable, str(Path(__file__).resolve()), "_scheduler", str(directory)])
-        pane = control("split-window", "-d", "-f", "-v", "-l", "11", "-P", "-F", "#{pane_id}",
+        pane = control("split-window", "-d", "-f", "-v", "-l", "15", "-P", "-F", "#{pane_id}",
                        "-t", "demo:0", pane_command)
         control("select-pane", "-t", pane, "-T", "Scheduler")
         control("select-pane", "-t", first_pane)
@@ -342,14 +356,14 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "_scheduler":
         scheduler_view(Path(sys.argv[2]))
         return 0
-    parser = argparse.ArgumentParser(description="Show eight inference requests across four live tmux panes.")
+    parser = argparse.ArgumentParser(description="Show 16 inference requests across four live tmux panes.")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--engine", type=Path, default=Path("build/inference"))
     parser.add_argument("--policy", choices=("fixed", "continuous"), default="fixed")
     parser.add_argument("--batch-size", type=int, choices=range(1, 5), default=4)
     parser.add_argument("--preset", choices=("baseline", "optimized"), default="baseline")
-    parser.add_argument("--prompts", type=Path, help="JSON file with eight id and prompt records")
-    parser.add_argument("--max-new-tokens", type=int, default=512, help="Common output-token limit for all eight prompts")
+    parser.add_argument("--prompts", type=Path, help="JSON file with 16 id and prompt records")
+    parser.add_argument("--max-new-tokens", type=int, default=512, help="Common output-token limit for all 16 prompts")
     parser.add_argument("--out", type=Path, default=Path("results") / datetime.now().strftime("video-%Y%m%d-%H%M%S"))
     parser.add_argument("--no-attach", action="store_true", help="Start the panes without attaching this terminal")
     args = parser.parse_args()

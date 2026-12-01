@@ -84,7 +84,7 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         self.prompts = self.root / "prompts.json"
         self.prompts.write_text(json.dumps([
             {"id": n, "prompt": f"Prompt {n}", "max_new_tokens": 32}
-            for n in (11, 22, 33, 44, 55, 66, 77, 88)
+            for n in (11, 22, 33, 44, 55, 66, 77, 88, 12, 23, 34, 45, 56, 67, 78, 89)
         ]))
 
     def command(self, policy, output):
@@ -160,11 +160,11 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                 self.assertEqual([row for row in rows if row.startswith("answer")], ["answer"])
                 self.assertFalse((output / "answer-88.json").exists())
                 requests = json.loads((output / "requests.json").read_text())
-                self.assertEqual([row["max_new_tokens"] for row in requests], [limit] * 8)
+                self.assertEqual([row["max_new_tokens"] for row in requests], [limit] * 16)
                 self.wait_for(lambda: f"6/{limit} tokens" in self.rendered(output, 4))
                 progress = self.rendered(output, 4)
                 self.assertIn("SERVICING", progress)
-                self.assertEqual(progress.count(f"0/{limit} tokens"), 7)
+                self.assertEqual(progress.count(f"0/{limit} tokens"), 15)
                 self.assertIn("█", progress)
                 self.assertIn("░", progress)
                 self.release.touch()
@@ -176,7 +176,7 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                     self.assertEqual(calls[0][calls[0].index(option) + 1], expected)
                 self.assertIn("--warmup", calls[0])
                 events = [json.loads(line) for line in (output / "tokens.jsonl").read_text().splitlines()]
-                for request_id in (11, 22, 33, 44, 55, 66, 77, 88):
+                for request_id in (11, 22, 33, 44, 55, 66, 77, 88, 12, 23, 34, 45, 56, 67, 78, 89):
                     answer = json.loads((output / f"answer-{request_id}.json").read_text())
                     self.assertEqual(answer["text"], f"answer {request_id}")
                     self.assertEqual(answer["output_tokens"],
@@ -194,9 +194,9 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
                     self.assertIn(f"Finished {100 + request_id:.1f} ms after run start", rows)
                     self.assertEqual([row for row in rows if row.startswith("answer")], [f"answer {request_id}"])
                     self.assertEqual(rows.count(f"Full text: answer-{request_id}.json"), 1)
-                self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 8)
+                self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 16)
                 progress = self.rendered(output, 4)
-                self.assertEqual(progress.count(f"9/{limit} tokens"), 8)
+                self.assertEqual(progress.count(f"9/{limit} tokens"), 16)
                 self.assertNotIn(f"{limit}/{limit}", progress)
                 self.assertIn("░", progress)
 
@@ -222,11 +222,11 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
             self.assertTrue(all(pane[1] + pane[3] <= panes[4][1] for pane in panes[:4]))
             screen = self.rendered(output, 4)
             self.assertIn("continuous | 1/4 servicing", screen)
-            for request_id in (11, 22, 33, 44, 55, 66, 77, 88):
+            for request_id in (11, 22, 33, 44, 55, 66, 77, 88, 12, 23, 34, 45, 56, 67, 78, 89):
                 self.assertIn(f"Prompt {request_id}", screen)
             self.assertEqual(screen.count("SERVICING"), 1)
-            self.assertEqual(screen.count("QUEUED"), 7)
-            self.assertEqual(screen.count("0/512 tokens"), 8)
+            self.assertEqual(screen.count("QUEUED"), 15)
+            self.assertEqual(screen.count("0/512 tokens"), 16)
             self.assertNotIn("█", screen)
             self.assertIn("░", screen)
             colors = self.rendered(output, 4, colored=True)
@@ -235,7 +235,7 @@ Path(str(output) + '.summary.json').write_text(json.dumps({'status': 'completed'
         self.release.touch()
         transcript, _ = process.communicate(timeout=15)
         self.assertEqual(process.returncode, 0, transcript)
-        self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 8)
+        self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 16)
         self.assertNotIn("SERVICING", self.rendered(output, 4))
         self.assertRegex(self.rendered(output, 4, colored=True), r"\x1b\[(?:\d+;)*32m")
 
@@ -274,23 +274,23 @@ with open(value('--output'), 'w') as results, open(value('--stream'), 'w') as ev
         output = self.root / "refill"
         process = self.start("continuous", output)
         requests = json.loads((output / "requests.json").read_text())
-        self.assertEqual(len(requests), 8)
-        self.assertEqual(len({row["id"] for row in requests}), 8)
+        self.assertEqual(len(requests), 16)
+        self.assertEqual(len({row["id"] for row in requests}), 16)
         first, second, fifth = (requests[index]["id"] for index in (0, 1, 4))
         self.wait_for(lambda: f"Request {fifth} |" in self.rendered(output, 1))
         self.assertIn(f"Request {first} |", self.rendered(output, 0))
-        self.assertIn("Generating", self.rendered(output, 0).splitlines())
+        self.wait_for(lambda: "Generating" in self.rendered(output, 0).splitlines())
         self.assertIsNone(json.loads((output / f"answer-{first}.json").read_text())["finish_reason"])
         self.assertEqual(json.loads((output / f"answer-{second}.json").read_text())["finish_reason"], "eos")
         self.wait_for(lambda: self.rendered(output, 4).count("SERVICING") == 4)
         screen = self.rendered(output, 4)
         self.assertIn("continuous | 4/4 servicing", screen)
         self.assertEqual(screen.count("DONE"), 1)
-        self.assertEqual(screen.count("QUEUED"), 3)
+        self.assertEqual(screen.count("QUEUED"), 11)
         self.release.touch()
         transcript, _ = process.communicate(timeout=15)
         self.assertEqual(process.returncode, 0, transcript)
-        self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 8)
+        self.wait_for(lambda: self.rendered(output, 4).count("DONE") == 16)
         for request in requests:
             answer = json.loads((output / f"answer-{request['id']}.json").read_text())
             self.assertEqual((answer["text"], answer["finish_reason"]), ("A", "eos"))
@@ -350,11 +350,11 @@ with open(value('--output'), 'w') as results, open(value('--stream'), 'w') as ev
         self.wait_for(lambda: "FAILED" in self.rendered(output, 4))
         screen = self.rendered(output, 4)
         self.assertEqual(screen.count("DONE"), 1)
-        self.assertEqual(screen.count("FAILED"), 7)
+        self.assertEqual(screen.count("FAILED"), 15)
         self.assertNotIn("SERVICING", screen)
         self.assertIn("9/512 tokens", screen)
         self.assertIn("4/512 tokens", screen)
-        self.assertEqual(screen.count("0/512 tokens"), 6)
+        self.assertEqual(screen.count("0/512 tokens"), 14)
         self.assertRegex(self.rendered(output, 4, colored=True), r"\x1b\[(?:\d+;)*31m")
 
     def test_existing_run_is_not_overwritten(self):
