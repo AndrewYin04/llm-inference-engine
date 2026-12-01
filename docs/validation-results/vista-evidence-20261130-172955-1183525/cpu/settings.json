@@ -1,0 +1,9 @@
+{
+  "model": "/home1/11812/aaroncheng5414/models/llama-1b",
+  "dtype": "bfloat16",
+  "quick": false,
+  "cpus_allowed": 72,
+  "cpu": "Neoverse-V2",
+  "omp": "OMP_PLACES=cores OMP_PROC_BIND=close",
+  "engine": "/scratch/11812/aaroncheng5414/llm-evidence-20261130-172955-1183525/results/evidence-20261130-172955-1183525/build/inference"
+}
