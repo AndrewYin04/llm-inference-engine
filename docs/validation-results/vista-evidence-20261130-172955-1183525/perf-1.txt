@@ -1,0 +1,19 @@
+# started on Mon Nov 30 18:18:38 2026
+
+
+ Performance counter stats for '/scratch/11812/aaroncheng5414/llm-evidence-venv/bin/python python/cpu_baseline.py --model /home1/11812/aaroncheng5414/models/llama-1b --child 1 --requests /scratch/11812/aaroncheng5414/llm-evidence-20261130-172955-1183525/results/evidence-20261130-172955-1183525/perf-input.json --result /scratch/11812/aaroncheng5414/llm-evidence-20261130-172955-1183525/results/evidence-20261130-172955-1183525/perf-run-1.json':
+
+    80,450,822,283      cycles                                                                
+   210,892,481,272      instructions                     #    2.62  insn per cycle            
+                                                  #    0.16  stalled cycles per insn   
+    75,354,004,283      cache-references                                                      
+     1,849,441,137      cache-misses                     #    2.45% of all cache refs         
+    34,610,577,034      stalled-cycles-backend           #   43.02% backend cycles idle       
+            11,149      context-switches                                                      
+
+      27.829054001 seconds time elapsed
+
+      21.511403000 seconds user
+       3.043027000 seconds sys
+
+

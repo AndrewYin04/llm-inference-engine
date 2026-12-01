@@ -1,0 +1,677 @@
+{
+  "preset-1-slot": {
+    "distinct_outputs": 2,
+    "runs": [
+      {
+        "run": 1,
+        "tokens_per_second": 708.9345931882143,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      },
+      {
+        "run": 2,
+        "tokens_per_second": 708.1299286677195,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      },
+      {
+        "run": 3,
+        "tokens_per_second": 707.789818903601,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      },
+      {
+        "run": 4,
+        "tokens_per_second": 707.8675612270229,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      },
+      {
+        "run": 5,
+        "tokens_per_second": 709.0305074182248,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      },
+      {
+        "run": 6,
+        "tokens_per_second": 748.1260886768007,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          2,
+          7,
+          9,
+          10,
+          13,
+          18,
+          20,
+          31,
+          32,
+          34,
+          35,
+          45,
+          46,
+          51,
+          57,
+          59,
+          61
+        ],
+        "output_sha256": "4d83d0928871ff8fcde220cb31181e815bfde7a1e28fd5ecd3fb41dc18e549a7"
+      },
+      {
+        "run": 7,
+        "tokens_per_second": 707.8511532638041,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      },
+      {
+        "run": 8,
+        "tokens_per_second": 708.1719864594806,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      },
+      {
+        "run": 9,
+        "tokens_per_second": 748.1523453217508,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          2,
+          7,
+          9,
+          10,
+          13,
+          18,
+          20,
+          31,
+          32,
+          34,
+          35,
+          45,
+          46,
+          51,
+          57,
+          59,
+          61
+        ],
+        "output_sha256": "4d83d0928871ff8fcde220cb31181e815bfde7a1e28fd5ecd3fb41dc18e549a7"
+      },
+      {
+        "run": 10,
+        "tokens_per_second": 708.0000824909692,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0698e55219264ecbba8457b85a3def99cb886d7244f0cde0832a1128a58bfed7"
+      }
+    ]
+  },
+  "preset-16-slots": {
+    "distinct_outputs": 2,
+    "runs": [
+      {
+        "run": 1,
+        "tokens_per_second": 7313.764901756603,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      },
+      {
+        "run": 2,
+        "tokens_per_second": 7323.201385163232,
+        "prefill_calls": 49,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          47
+        ],
+        "output_sha256": "494c501ef40ba6b44fea9490a3fd7fee82bf8675614e2ba0975ee68a060a1ef2"
+      },
+      {
+        "run": 3,
+        "tokens_per_second": 7365.664051224385,
+        "prefill_calls": 49,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          47
+        ],
+        "output_sha256": "494c501ef40ba6b44fea9490a3fd7fee82bf8675614e2ba0975ee68a060a1ef2"
+      },
+      {
+        "run": 4,
+        "tokens_per_second": 7346.6565646864055,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      },
+      {
+        "run": 5,
+        "tokens_per_second": 7302.308853083708,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      },
+      {
+        "run": 6,
+        "tokens_per_second": 7300.520261990524,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      },
+      {
+        "run": 7,
+        "tokens_per_second": 7384.603491430192,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      },
+      {
+        "run": 8,
+        "tokens_per_second": 7314.033135516198,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      },
+      {
+        "run": 9,
+        "tokens_per_second": 7334.140669815943,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      },
+      {
+        "run": 10,
+        "tokens_per_second": 7347.233565967506,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "lt",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "0da81e51d6d606641ea719b6d7757db4bc2503606bdc894383d881cc484a7338"
+      }
+    ]
+  },
+  "cublas-1-slot": {
+    "distinct_outputs": 1,
+    "runs": [
+      {
+        "run": 1,
+        "tokens_per_second": 731.1494855566795,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 2,
+        "tokens_per_second": 730.8584279416887,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 3,
+        "tokens_per_second": 731.2187496789638,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 4,
+        "tokens_per_second": 730.8740451139948,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 5,
+        "tokens_per_second": 730.633094594185,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 6,
+        "tokens_per_second": 730.4327380879396,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 7,
+        "tokens_per_second": 730.7146360047952,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 8,
+        "tokens_per_second": 730.6421041832124,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 9,
+        "tokens_per_second": 731.0948744308024,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      },
+      {
+        "run": 10,
+        "tokens_per_second": 730.4175121054342,
+        "prefill_calls": 64,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "8b042d4251b58fb033820f93438f21f3d74825096dfa28a83e1dbe17c5cbc6f1"
+      }
+    ]
+  },
+  "cublas-16-slots": {
+    "distinct_outputs": 2,
+    "runs": [
+      {
+        "run": 1,
+        "tokens_per_second": 6899.777291760377,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "f47a64686b706cad474a498e561e7d4d7cb89f64b8d2cfab17200a6b22c7c473"
+      },
+      {
+        "run": 2,
+        "tokens_per_second": 6897.081551010549,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "f47a64686b706cad474a498e561e7d4d7cb89f64b8d2cfab17200a6b22c7c473"
+      },
+      {
+        "run": 3,
+        "tokens_per_second": 6918.464662021806,
+        "prefill_calls": 49,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          31,
+          47
+        ],
+        "output_sha256": "4a17d9d117cbc8df664436197b622510140e06199682e1d58ac2d0840e7f3396"
+      },
+      {
+        "run": 4,
+        "tokens_per_second": 6915.590845402268,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "f47a64686b706cad474a498e561e7d4d7cb89f64b8d2cfab17200a6b22c7c473"
+      },
+      {
+        "run": 5,
+        "tokens_per_second": 6916.54064175483,
+        "prefill_calls": 49,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          31,
+          47
+        ],
+        "output_sha256": "4a17d9d117cbc8df664436197b622510140e06199682e1d58ac2d0840e7f3396"
+      },
+      {
+        "run": 6,
+        "tokens_per_second": 6888.2492262193855,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "f47a64686b706cad474a498e561e7d4d7cb89f64b8d2cfab17200a6b22c7c473"
+      },
+      {
+        "run": 7,
+        "tokens_per_second": 6910.3531226789855,
+        "prefill_calls": 50,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [],
+        "output_sha256": "f47a64686b706cad474a498e561e7d4d7cb89f64b8d2cfab17200a6b22c7c473"
+      },
+      {
+        "run": 8,
+        "tokens_per_second": 6921.819684246465,
+        "prefill_calls": 49,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          31,
+          47
+        ],
+        "output_sha256": "4a17d9d117cbc8df664436197b622510140e06199682e1d58ac2d0840e7f3396"
+      },
+      {
+        "run": 9,
+        "tokens_per_second": 6923.430820777869,
+        "prefill_calls": 49,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          31,
+          47
+        ],
+        "output_sha256": "4a17d9d117cbc8df664436197b622510140e06199682e1d58ac2d0840e7f3396"
+      },
+      {
+        "run": 10,
+        "tokens_per_second": 6921.116613770833,
+        "prefill_calls": 49,
+        "engine": {
+          "attention": "fast",
+          "cuda_graphs": true,
+          "fused_norm": true,
+          "gemm": "fused",
+          "op_timing": false,
+          "output": "gpu"
+        },
+        "requests_different_from_run_1": [
+          31,
+          47
+        ],
+        "output_sha256": "4a17d9d117cbc8df664436197b622510140e06199682e1d58ac2d0840e7f3396"
+      }
+    ]
+  }
+}
