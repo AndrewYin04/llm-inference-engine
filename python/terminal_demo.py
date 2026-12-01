@@ -19,6 +19,10 @@ PROMPTS = [
     {"id": 2, "prompt": "Give ten practical tips for writing multithreaded C++ programs. Use a numbered list."},
     {"id": 3, "prompt": "Name three benefits of continuous batching. Be brief."},
     {"id": 4, "prompt": "Explain prefill and decode in two short paragraphs."},
+    {"id": 5, "prompt": "What is a race condition? Answer in one sentence."},
+    {"id": 6, "prompt": "Walk through a producer-consumer queue in C++ in five numbered steps."},
+    {"id": 7, "prompt": "Name two reasons to use a thread pool. Be brief."},
+    {"id": 8, "prompt": "Explain how the KV cache helps transformer inference in two short paragraphs."},
 ]
 
 
@@ -31,7 +35,7 @@ def save(path, value):
 def display(config, request, result=None, message="Waiting for result"):
     size = shutil.get_terminal_size((80, 24))
     width = max(20, size.columns - 2)
-    lines = [f"Request {request['id']} | {config['policy']} | {config['batch_size']} active slots", ""]
+    lines = [f"Request {request['id']} | {config['policy']} | {config['batch_size']} active slots"]
     lines.append(request["prompt"])
     lines.extend(["", message])
     if result is not None:
@@ -41,7 +45,7 @@ def display(config, request, result=None, message="Waiting for result"):
                 f"Finished {result['finished_at_ms']:.1f} ms after run start",
             ])
         lines.extend([f"{len(result['output_tokens'])} / {request['max_new_tokens']} tokens | "
-                      + (result["finish_reason"] or "streaming"), "", "Answer"])
+                      + (result["finish_reason"] or "streaming"), "Answer"])
     lines = [part for line in lines for part in (textwrap.wrap(line, width) or [""])]
     if result is not None:
         answer = []
@@ -58,8 +62,9 @@ def display(config, request, result=None, message="Waiting for result"):
 
 def view(directory, index):
     config = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+    prompts = {request["id"]: request for request in config["prompts"]}
     request = config["prompts"][index]
-    display(config, request, message="Press Enter here to start all four requests" if index == 0 else "Waiting for start")
+    display(config, request, message="Press Enter here to start all eight requests" if index == 0 else "Waiting for start")
     (directory / f"ready-{index}").touch()
     if index == 0:
         while True:
@@ -74,9 +79,10 @@ def view(directory, index):
     shown = None
     while True:
         status = json.loads((directory / "status.json").read_text(encoding="utf-8"))
+        request = prompts[status["panes"][index]]
         path = directory / f"answer-{request['id']}.json"
         result = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-        state = (status["status"], len(result["output_tokens"]) if result else 0,
+        state = (status["status"], request["id"], len(result["output_tokens"]) if result else 0,
                  result["finish_reason"] if result else None, shutil.get_terminal_size())
         if state != shown:
             message = "Waiting for result"
@@ -104,7 +110,7 @@ def scheduler_view(directory):
     (directory / "ready-4").touch()
     while True:
         status = json.loads((directory / "status.json").read_text(encoding="utf-8"))
-        size = shutil.get_terminal_size((160, 7))
+        size = shutil.get_terminal_size((160, 11))
         states = [status["requests"][str(request["id"])] for request in config["prompts"]]
         counts = []
         for request in config["prompts"]:
@@ -113,8 +119,8 @@ def scheduler_view(directory):
         state = (status["status"], states, counts, size)
         if state != shown:
             width = max(1, (size.columns - 11) // 4)
-            spacer = size.lines >= 7
-            prompt_rows = max(0, min(3, size.lines - 4 - int(spacer)))
+            spacer = size.lines >= 10
+            prompt_rows = max(0, min(2, (size.lines - 6 - 2 * int(spacer)) // 2))
             summary = (f"{config['policy']} | {states.count('servicing')}/{config['batch_size']} servicing | "
                        f"{states.count('queued')} queued | {states.count('done')} done")
             if status["status"] == "waiting":
@@ -136,7 +142,11 @@ def scheduler_view(directory):
                 columns.append([heading] + [line.ljust(width) for line in prompt]
                                + [" " * width] * (prompt_rows - len(prompt)) + [progress])
             lines = [summary[:max(1, size.columns - 2)]] + ([""] if spacer else [])
-            lines.extend(" | ".join(column[row] for column in columns) for row in range(2 + prompt_rows))
+            for first in (0, 4):
+                if first and spacer:
+                    lines.append("")
+                lines.extend(" | ".join(column[row] for column in columns[first:first + 4])
+                             for row in range(2 + prompt_rows))
             print("\033[H" + "\033[K\n".join(lines) + "\033[J", end="", flush=True)
             shown = state
         if status["status"] in ("completed", "failed"):
@@ -157,8 +167,8 @@ def run(args):
     if args.out.exists():
         raise ValueError("Output directory already exists; choose a new --out path")
     prompts = json.loads(args.prompts.read_text(encoding="utf-8")) if args.prompts else PROMPTS
-    if not isinstance(prompts, list) or len(prompts) != 4:
-        raise ValueError("The demo needs exactly four prompts")
+    if not isinstance(prompts, list) or len(prompts) != 8:
+        raise ValueError("The demo needs exactly eight prompts")
     if any(not isinstance(request, dict) for request in prompts):
         raise ValueError("Each prompt must be an object")
     prompts = [dict(request, max_new_tokens=args.max_new_tokens) for request in prompts]
@@ -177,8 +187,10 @@ def run(args):
               "prompts": prompts, "socket": socket, "command": command}
     save(directory / "config.json", config)
     save(directory / "requests.json", requests)
+    request_ids = [request["id"] for request in prompts]
+    panes = request_ids[:4]
     states = {str(request["id"]): "queued" for request in prompts}
-    save(directory / "status.json", {"status": "waiting", "requests": states})
+    save(directory / "status.json", {"status": "waiting", "requests": states, "panes": panes})
     environment = dict(os.environ)
     environment.pop("TMUX", None)
     tmux = ["tmux", "-L", socket, "-f", "/dev/null"]
@@ -203,17 +215,15 @@ def run(args):
                 control("set-option", "-t", "demo", "status", "off")
             else:
                 pane = control("split-window", "-d", "-P", "-F", "#{pane_id}", "-t", pane, pane_command)
-            control("select-pane", "-t", pane, "-T", f"Request {prompts[index]['id']} | {args.policy}")
+            control("select-pane", "-t", pane, "-T", f"Live {index + 1} | {args.policy}")
             control("select-layout", "-t", "demo:0", "tiled")
         pane_command = shlex.join([sys.executable, str(Path(__file__).resolve()), "_scheduler", str(directory)])
-        pane = control("split-window", "-d", "-f", "-v", "-l", "7", "-P", "-F", "#{pane_id}",
+        pane = control("split-window", "-d", "-f", "-v", "-l", "11", "-P", "-F", "#{pane_id}",
                        "-t", "demo:0", pane_command)
         control("select-pane", "-t", pane, "-T", "Scheduler")
         control("select-pane", "-t", first_pane)
         print(f"Results: {directory}")
         print(f"Attach: tmux -L {socket} attach -t demo", flush=True)
-        if args.batch_size == 4:
-            print("Four slots admit all four requests at once; use two slots to demonstrate refilling.", flush=True)
         if not args.no_attach:
             client = subprocess.Popen(tmux + ["attach-session", "-t", "demo"], env=environment)
         while not (directory / "start").exists() or any(not (directory / f"ready-{i}").exists() for i in range(5)):
@@ -222,7 +232,7 @@ def run(args):
             if "1" in control("list-panes", "-t", "demo:0", "-F", "#{pane_dead}").splitlines():
                 raise RuntimeError("A terminal closed before the run started")
             time.sleep(0.1)
-        save(directory / "status.json", {"status": "running", "requests": states})
+        save(directory / "status.json", {"status": "running", "requests": states, "panes": panes})
         with (directory / "engine.log").open("w", encoding="utf-8") as log:
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
             output = directory / "engine.jsonl"
@@ -237,6 +247,7 @@ def run(args):
                     while True:
                         ended = process.poll() is not None
                         changed = set()
+                        admitted = []
                         status_changed = False
                         for event in read_records(events):
                             request_id = event["id"]
@@ -245,10 +256,15 @@ def run(args):
                             if "token" in event:
                                 tokens[request_id].append(event["token"])
                                 changed.add(request_id)
-                            elif event.get("event") != "admitted":
+                            elif event.get("event") == "admitted":
+                                admitted.append(request_id)
+                                status_changed = True
+                            else:
                                 raise RuntimeError("Engine streamed an unexpected event")
                             if request_id not in completed and states[str(request_id)] != "servicing":
                                 states[str(request_id)] = "servicing"
+                                if request_id not in admitted:
+                                    admitted.append(request_id)
                                 status_changed = True
                         for result in read_records(stream):
                             request_id = result["id"]
@@ -267,7 +283,14 @@ def run(args):
                             save(directory / f"answer-{request_id}.json",
                                  {"id": request_id, "output_tokens": tokens[request_id], "text": text, "finish_reason": None})
                         if status_changed:
-                            save(directory / "status.json", {"status": "running", "requests": states})
+                            for request_id in admitted:
+                                if request_id in panes:
+                                    continue
+                                available = [i for i, shown_id in enumerate(panes) if states[str(shown_id)] != "servicing"]
+                                if available:
+                                    slot = min(available, key=lambda i: request_ids.index(panes[i]))
+                                    panes[slot] = request_id
+                            save(directory / "status.json", {"status": "running", "requests": states, "panes": panes})
                         if ended:
                             if stream.read().strip() or events.read().strip():
                                 raise RuntimeError("Engine left an incomplete result")
@@ -276,15 +299,16 @@ def run(args):
             code = process.wait()
             if code != 0:
                 raise RuntimeError(f"Engine exited with code {code}; see engine.log")
-            if len(completed) != 4:
-                raise RuntimeError(f"Engine returned {len(completed)} of four answers; see engine.log")
+            if len(completed) != len(prompts):
+                raise RuntimeError(f"Engine returned {len(completed)} of {len(prompts)} answers; see engine.log")
             if tokens != final_tokens:
                 raise RuntimeError("Streamed tokens do not match the completed answers")
-        save(directory / "status.json", {"status": "completed", "requests": states})
+        save(directory / "status.json", {"status": "completed", "requests": states, "panes": panes})
         success = True
     except (Exception, KeyboardInterrupt) as error:
         states = {request_id: "done" if phase == "done" else "failed" for request_id, phase in states.items()}
-        save(directory / "status.json", {"status": "failed", "error": str(error) or "Interrupted", "requests": states})
+        save(directory / "status.json", {"status": "failed", "error": str(error) or "Interrupted",
+                                         "requests": states, "panes": panes})
         print(str(error) or "Interrupted", file=sys.stderr)
     finally:
         if process is not None and process.poll() is None:
@@ -318,14 +342,14 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "_scheduler":
         scheduler_view(Path(sys.argv[2]))
         return 0
-    parser = argparse.ArgumentParser(description="Show four live inference requests in a 2x2 tmux layout.")
+    parser = argparse.ArgumentParser(description="Show eight inference requests across four live tmux panes.")
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--engine", type=Path, default=Path("build/inference"))
     parser.add_argument("--policy", choices=("fixed", "continuous"), default="fixed")
-    parser.add_argument("--batch-size", type=int, choices=range(1, 5), default=2)
+    parser.add_argument("--batch-size", type=int, choices=range(1, 5), default=4)
     parser.add_argument("--preset", choices=("baseline", "optimized"), default="baseline")
-    parser.add_argument("--prompts", type=Path, help="JSON file with four id and prompt records")
-    parser.add_argument("--max-new-tokens", type=int, default=512, help="Common output-token limit for all four prompts")
+    parser.add_argument("--prompts", type=Path, help="JSON file with eight id and prompt records")
+    parser.add_argument("--max-new-tokens", type=int, default=512, help="Common output-token limit for all eight prompts")
     parser.add_argument("--out", type=Path, default=Path("results") / datetime.now().strftime("video-%Y%m%d-%H%M%S"))
     parser.add_argument("--no-attach", action="store_true", help="Start the panes without attaching this terminal")
     args = parser.parse_args()
