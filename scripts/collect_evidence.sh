@@ -1,12 +1,21 @@
 #!/bin/bash
+#SBATCH -J report-evidence
+#SBATCH -A TRA25006
+#SBATCH -p gh-dev
+#SBATCH -N 1
+#SBATCH -n 1
+#SBATCH -t 02:00:00
+#SBATCH -o evidence-%j.out
+#SBATCH -e evidence-%j.out
 # Collect the measurements the report handout requires and we do not have yet,
-# zip them, and push them to a new branch. Run it inside an idev session on a
-# Vista GH200 node, from any checkout of this repository:
+# zip them, and push them to a new branch. Submit it from a checkout of this
+# repository on a Vista login node (or use bash instead of sbatch inside idev):
 #
-#   git fetch origin vista-evidence && git show FETCH_HEAD:scripts/collect_evidence.sh > "$SCRATCH/collect_evidence.sh" && bash "$SCRATCH/collect_evidence.sh"
+#   git fetch origin vista-evidence && git show FETCH_HEAD:scripts/collect_evidence.sh > "$SCRATCH/collect_evidence.sh" && sbatch "$SCRATCH/collect_evidence.sh"
 #
-# It makes its own git worktree and branch, so the checkout you start from is
-# not changed. It never touches main. It stops measuring in time to save and
+# Output goes to evidence-<job id>.out in the directory you submit from. The
+# script makes its own git worktree and branch, so the checkout you start from
+# is not changed. It never touches main. It stops measuring in time to save and
 # push before the allocation ends, so do not press Ctrl-C near the end.
 #
 #   bash collect_evidence.sh                  set up, measure, zip, push
@@ -16,15 +25,19 @@
 #
 # DIR is the worktree path the script prints. Optional settings, set before
 # "bash": MODEL_DIR=/path/to/Llama-3.2-1B-Instruct  VENV=/path/to/venv
+# MINUTES=N sets the time left yourself, instead of asking Slurm.
 #
-# Parts, most important first:
-#   cpu-core  CPU thread scaling, and run time against input size for 1 CPU
-#             thread, all CPU threads, and the GPU engine
-#   nsys      Nsight Systems trace of the headline preset, graph nodes included
-#   repeat    do output tokens change between identical runs? 4 setups x 10 runs
-#   ncu       Nsight Compute memory counters for every kernel
-#   perf      CPU counters on 1 thread and on all threads
-#   cpu-full  the whole 64-request workload on the CPU and the GPU
+# PARTS=a:b picks the parts, which always run in this order. The default is
+# dtype:nsys:perf:cpu, because the November 30 run already has repeat and ncu.
+#   dtype   is BF16 or FP32 faster on this CPU? Every CPU run uses the faster one
+#   nsys    Nsight Systems trace of the headline preset, graph nodes included
+#   repeat  do output tokens change between identical runs? 4 setups x 10 runs
+#   ncu     Nsight Compute memory counters for every kernel
+#   perf    CPU counters on 1 thread and on MULTI threads
+#   cpu     run time against input size, then thread scaling, then all 64
+#           requests on MULTI threads and the GPU, then all 64 on 1 thread
+# MULTI is the thread count for the multithreaded CPU runs. The default is 32,
+# the fastest in the November 30 scaling run.
 
 set -uo pipefail
 export GIT_TERMINAL_PROMPT=0
@@ -35,6 +48,8 @@ MODEL_SHA=1ff795ff6a07e6a68085d206fb84417da2f083f68391c2843cd2b8ac6df8538f
 ARCH=${ARCH:-90}
 MODE=${1:-all}
 TREE=${2:-}
+PARTS=${PARTS:-dtype:nsys:perf:cpu}
+MULTI=${MULTI:-32}
 PY_FLAGS=()
 [ -n "${QUICK:-}" ] && PY_FLAGS=(--quick)   # script check only, not for results
 
@@ -66,7 +81,7 @@ upload() {
     cat "$dest/archive/$id".tar.gz.part-* | tar tzf - > /dev/null || die "the archive does not read back"
     # Plain copies of the small files, so they can be read on GitHub.
     local file
-    for file in parts.tsv cpu/summary.json cpu/settings.json repeat/report.json ncu-details.txt; do
+    for file in parts.tsv dtype.json cpu/summary.json cpu/settings.json repeat/report.json ncu-details.txt; do
         [ -f "$results/$file" ] && mkdir -p "$dest/$(dirname "$file")" && cp "$results/$file" "$dest/$file"
     done
     for file in "$results"/env-*.log; do
@@ -168,6 +183,8 @@ else
 fi
 
 # ----------------------------------------------------------------- python ----
+# After a resume, find the main checkout again: its virtual environment may be there.
+REPO=${REPO:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}
 say "Checking Python packages"
 has_torch() { "$1" -c 'import torch, transformers, safetensors' > /dev/null 2>&1; }
 PYTHON=
@@ -196,12 +213,19 @@ fi
 
 # ------------------------------------------------------------------- time ----
 END=
-if [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol > /dev/null; then
-    END=$(date -d "$(scontrol show job "$SLURM_JOB_ID" 2>/dev/null | grep -o 'EndTime=[^ ]*' | head -1 | cut -d= -f2)" +%s 2>/dev/null)
+if [ -n "${MINUTES:-}" ]; then
+    END=$(($(date +%s) + MINUTES * 60))
+    echo "using MINUTES=$MINUTES as the time left"
+elif [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol > /dev/null; then
+    end_text=$(scontrol show job "$SLURM_JOB_ID" 2>/dev/null | grep -o 'EndTime=[^ ]*' | head -1 | cut -d= -f2)
+    # date reads an empty string as midnight today, so only pass it a real time.
+    case $end_text in
+        [0-9][0-9][0-9][0-9]-*T*) END=$(date -d "$end_text" +%s 2>/dev/null) ;;
+    esac
 fi
 if [ -z "$END" ]; then
-    END=$(($(date +%s) + ${MINUTES:-60} * 60))
-    echo "could not read the allocation's end time; assuming ${MINUTES:-60} minutes are left (set MINUTES=N to change)"
+    END=$(($(date +%s) + 60 * 60))
+    echo "could not read the allocation's end time; assuming 60 minutes are left (set MINUTES=N to change)"
 fi
 STOP=$((END - 10 * 60))       # keep 10 minutes to zip and push
 left() { echo $((STOP - $(date +%s))); }
@@ -215,6 +239,7 @@ finished() { grep -q "^$1"$'\t'"PASS" "$OUT/parts.tsv" 2>/dev/null; }
 # part NAME MAX_SECONDS COMMAND...: exit 0 is PASS, 3 or a timeout is PARTIAL, 77 is SKIP.
 part() {
     local name=$1 limit=$2 status; shift 2
+    case ":$PARTS:" in *":$name:"*) ;; *) return ;; esac
     finished "$name" && { echo "$name already finished"; return; }
     [ "$(left)" -lt "$limit" ] && limit=$(left)
     if [ "$limit" -lt 60 ]; then record "$name" PARTIAL; return; fi
@@ -234,7 +259,10 @@ nvcc_path=$(readlink -f "$(command -v nvcc)")
 sdk=$(dirname "$(dirname "$(dirname "$(dirname "$nvcc_path")")")")
 for tool in nsys ncu; do
     command -v $tool > /dev/null && continue
-    found=$(find "$sdk/profilers" "$(dirname "$(dirname "$nvcc_path")")" -maxdepth 6 -type f -name $tool -perm -u+x 2>/dev/null | grep -v /target- | head -1)
+    # On Vista, nsys exists only in a target-* folder, so fall back to those.
+    all=$(find "$sdk/profilers" "$(dirname "$(dirname "$nvcc_path")")" -maxdepth 6 -type f -name $tool -perm -u+x 2>/dev/null)
+    found=$(grep -v /target- <<< "$all" | head -1)
+    [ -n "$found" ] || found=$(head -1 <<< "$all")
     [ -n "$found" ] && PATH=$PATH:$(dirname "$found")
 done
 
@@ -281,11 +309,11 @@ run_perf() {
         return 77
     }
     local threads status=0
-    for threads in 1 "$("$PYTHON" -c 'import os; print(len(os.sched_getaffinity(0)))')"; do
+    for threads in 1 "$MULTI"; do
         OMP_NUM_THREADS=$threads OMP_PLACES=cores OMP_PROC_BIND=close CUDA_VISIBLE_DEVICES='' \
             perf stat -e cycles,instructions,cache-references,cache-misses,stalled-cycles-backend,context-switches \
             -o "$OUT/perf-$threads.txt" "$PYTHON" python/cpu_baseline.py --model "$MODEL_DIR" \
-            --child "$threads" --requests "$OUT/perf-input.json" --result "$OUT/perf-run-$threads.json" || status=1
+            --dtype "$DTYPE" --child "$threads" --requests "$OUT/perf-input.json" --result "$OUT/perf-run-$threads.json" || status=1
     done
     return $status
 }
@@ -298,32 +326,40 @@ json.dump(make_workload(64, 37, 0.0, 384, 256), open(out + "/headline.json", "w"
 json.dump([{"id": 0, "prompt_tokens": [128000] + list(range(1000, 1063)), "max_new_tokens": 32}],
           open(out + "/perf-input.json", "w"))
 EOF
-export OUT BUILD MODEL_DIR PYTHON
+export OUT BUILD MODEL_DIR PYTHON MULTI
 export -f run_nsys run_ncu run_perf
 
-# CPU runs: 25 of the remaining minutes are kept for the profilers when possible.
-core=$(($(left) - 25 * 60))
-[ $core -lt 900 ] && core=$(left)
-cpu() { # cpu PART PHASES MAX_SECONDS
-    part "$1" $(($3 + 60)) "$PYTHON" python/cpu_baseline.py --model "$MODEL_DIR" --engine "$BUILD/inference" \
-        --output "$OUT/cpu" --phases "$2" --time-limit "$(($(left) < $3 ? $(left) - 30 : $3))" "${PY_FLAGS[@]}"
-}
-cpu cpu-core scaling,size "$core"
+# Choose the CPU number format once. Saved CPU runs keep the format they used.
+if [ ! -f "$OUT/cpu/settings.json" ]; then
+    part dtype 900 "$PYTHON" python/cpu_baseline.py --model "$MODEL_DIR" --multi "$MULTI" \
+        --choose-dtype "$OUT/dtype.json" --dtypes "${DTYPES:-bfloat16,float32}"
+    DTYPE=$("$PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["chosen"])' "$OUT/dtype.json" 2>/dev/null)
+    [ -n "$DTYPE" ] || { DTYPE=bfloat16; echo "no finished number format check; using BF16"; }
+else
+    DTYPE=$("$PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["dtype"])' "$OUT/cpu/settings.json")
+fi
+[ -n "$DTYPE" ] || die "could not read the number format in $OUT/cpu/settings.json"
+export DTYPE
+echo "CPU number format: $DTYPE"
+
 part nsys 300 bash -c run_nsys
 # A repeat run that was cut off starts over; it cannot continue part-way.
-finished repeat || rm -rf "$OUT/repeat"
+case ":$PARTS:" in *:repeat:*) finished repeat || rm -rf "$OUT/repeat" ;; esac
 part repeat 900 "$PYTHON" python/repeat_outputs.py --engine "$BUILD/inference" --model "$MODEL_DIR" \
     --output "$OUT/repeat" --runs "$([ -n "${QUICK:-}" ] && echo 1 || echo 10)"
 part ncu 900 bash -c run_ncu
 part perf 300 bash -c run_perf
-cpu cpu-full scaling,size,full 7200
+# The Python script stops itself 60 seconds before the outer limit, so it can save.
+part cpu "$(left)" "$PYTHON" python/cpu_baseline.py --model "$MODEL_DIR" --engine "$BUILD/inference" \
+    --output "$OUT/cpu" --phases size,scaling,full,full1 --multi "$MULTI" --dtype "$DTYPE" \
+    --time-limit "$(($(left) - 60))" "${PY_FLAGS[@]}"
 
 say "Results"
 cat "$OUT/parts.tsv"
 upload
 status=$?
-if grep -q PARTIAL "$OUT/parts.tsv"; then
-    say "Some parts ran out of time. To finish them in a new idev session:"
-    echo "  env MODEL_DIR=$MODEL_DIR VENV=$(dirname "$(dirname "$PYTHON")") bash $TREE/scripts/collect_evidence.sh resume $TREE"
+if awk -F'\t' '{last[$1] = $2} END {for (p in last) if (last[p] == "PARTIAL") found = 1; exit !found}' "$OUT/parts.tsv"; then
+    say "Some parts ran out of time. To finish them, submit this from a login node:"
+    echo "  env MODEL_DIR=$MODEL_DIR VENV=$(dirname "$(dirname "$PYTHON")") PARTS=$PARTS MULTI=$MULTI sbatch $TREE/scripts/collect_evidence.sh resume $TREE"
 fi
 exit $status

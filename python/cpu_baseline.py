@@ -8,11 +8,16 @@ The CPU versions are Hugging Face Transformers (PyTorch, SDPA attention, KV
 cache, greedy, EOS ignored) and serve one request at a time. Our engine needs
 CUDA, so it cannot run on the CPU.
 
-Phases:
-  scaling  first 8 requests of the 64-request workload, every thread count
-  size     one request per prompt length, 32 output tokens: 1 thread, all
+Phases, run in the order given to --phases:
+  size     one request per prompt length, 32 output tokens: 1 thread, --multi
            threads, and the GPU engine
-  full     the whole 64-request workload: all threads, then 1 thread (one run)
+  scaling  first 8 requests of the 64-request workload, every thread count
+  full     the whole 64-request workload: --multi threads and the GPU engine
+  full1    the whole 64-request workload on 1 thread, one run (the slowest)
+
+--choose-dtype FILE instead times BF16 and FP32 on 1 and --multi threads, then
+writes the timings and the faster type to FILE, so the CPU baseline is not
+slowed down by a number format this CPU handles badly.
 
 Each run is a new process. The timer covers prompt processing, decoding, and
 token selection, not model loading or a short warm-up. Every finished run is
@@ -22,6 +27,7 @@ saved, so rerunning the same command continues where it stopped. With
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -93,6 +99,43 @@ def child(args):
         "outputs": outputs}))
 
 
+def child_command(args, threads, dtype, requests, result):
+    command = [sys.executable, str(Path(__file__).resolve()), "--model", str(args.model), "--dtype", dtype,
+               "--child", str(threads), "--requests", str(requests), "--result", str(result)]
+    env = dict(os.environ, OMP_NUM_THREADS=str(threads), MKL_NUM_THREADS=str(threads),
+               OMP_PLACES="cores", OMP_PROC_BIND="close", CUDA_VISIBLE_DEVICES="")
+    return command, env
+
+
+def choose_dtype(args, multi):
+    """The faster type has the smaller product of its 1-thread and multi-thread times."""
+    out = args.choose_dtype
+    out.parent.mkdir(parents=True, exist_ok=True)
+    requests, result = out.with_suffix(".requests.json"), out.with_suffix(".run.json")
+    requests.write_text(json.dumps([{"id": 0, "prompt_tokens": [128000] + [1000 + i for i in range(63)],
+                                     "max_new_tokens": 32}]))
+    times = {}
+    for dtype in args.dtypes.split(","):
+        for threads in sorted({1, multi}):
+            runs = []
+            for _ in range(2):
+                command, env = child_command(args, threads, dtype, requests, result)
+                subprocess.run(command, env=env, check=True)
+                record = json.loads(result.read_text())
+                if record["threads"] != threads:
+                    raise RuntimeError(f"asked for {threads} threads, PyTorch used {record['threads']}")
+                runs.append(record["elapsed_s"])
+            times.setdefault(dtype, {})[str(threads)] = runs
+            print(f"{dtype:>9} threads={threads:<3} {min(runs):8.3f} s (best of 2)", flush=True)
+    result.unlink()
+    score = {dtype: math.prod(min(runs) for runs in by.values()) for dtype, by in times.items()}
+    chosen = min(score, key=score.get)
+    out.write_text(json.dumps({"chosen": chosen, "elapsed_s": times, "host": platform.node(),
+                               "input": "64 prompt tokens, 32 output tokens"}, indent=2))
+    print(f"chosen: {chosen}")
+    return 0
+
+
 def affinity():
     return sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else list(range(os.cpu_count()))
 
@@ -112,7 +155,10 @@ def main():
     parser.add_argument("--engine", type=Path, help="our inference binary; omit to skip the GPU runs")
     parser.add_argument("--threads", help="comma-separated counts (default: powers of two up to the CPUs allowed)")
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--phases", default="scaling,size,full")
+    parser.add_argument("--phases", default="size,scaling,full,full1")
+    parser.add_argument("--multi", type=int, help="thread count for the multithreaded size and full runs (default: all)")
+    parser.add_argument("--choose-dtype", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--dtypes", default="bfloat16,float32", help=argparse.SUPPRESS)
     parser.add_argument("--dtype", default="bfloat16", choices=("bfloat16", "float32"))
     parser.add_argument("--quick", action="store_true", help="tiny inputs, one run: checks the script only")
     parser.add_argument("--time-limit", type=float, help="seconds before stopping and saving")
@@ -122,6 +168,14 @@ def main():
     args = parser.parse_args()
     if args.child:
         return child(args)
+    phases = args.phases.split(",")
+    if not set(phases) <= {"size", "scaling", "full", "full1"}:
+        parser.error("--phases takes size, scaling, full, and full1")
+    multi = args.multi or len(affinity())
+    if not 1 <= multi <= len(affinity()):
+        parser.error(f"--multi must be between 1 and the {len(affinity())} CPUs allowed")
+    if args.choose_dtype:
+        return choose_dtype(args, multi)
     if not args.output:
         parser.error("--output is required")
 
@@ -143,7 +197,6 @@ def main():
         counts = sorted({2**i for i in range(12) if 2**i < len(allowed)} | {len(allowed)})
     if counts[0] != 1 or counts[-1] > len(allowed):
         parser.error(f"thread counts must start at 1 and stay within the {len(allowed)} CPUs allowed; got {counts}")
-    top = counts[-1]
     repeats = 1 if args.quick else args.repeats
     runs_dir, inputs = args.output / "runs", args.output / "inputs"
     runs_dir.mkdir(parents=True, exist_ok=True)
@@ -163,7 +216,7 @@ def main():
     # The saved runs are only reusable with the same settings.
     settings = {"model": str(args.model.resolve()), "dtype": args.dtype, "quick": args.quick,
                 "cpus_allowed": len(allowed), "cpu": cpu_name(),
-                "omp": "OMP_PLACES=cores OMP_PROC_BIND=close",
+                "multi": multi, "omp": "OMP_PLACES=cores OMP_PROC_BIND=close",
                 "engine": str(args.engine.resolve()) if args.engine else None}
     settings_path = args.output / "settings.json"
     if settings_path.exists() and json.loads(settings_path.read_text()) != settings:
@@ -181,12 +234,8 @@ def main():
         result = runs_dir / f"{workload}-cpu{threads}-r{repeat}.json"
         if not result.exists():
             partial = result.with_suffix(".partial")
-            env = dict(os.environ, OMP_NUM_THREADS=str(threads), MKL_NUM_THREADS=str(threads),
-                       OMP_PLACES="cores", OMP_PROC_BIND="close", CUDA_VISIBLE_DEVICES="")
-            run([sys.executable, str(Path(__file__).resolve()), "--model", str(args.model),
-                            "--dtype", args.dtype, "--child", str(threads),
-                            "--requests", str(inputs / f"{workload}.json"), "--result", str(partial)],
-                env=env)
+            command, env = child_command(args, threads, args.dtype, inputs / f"{workload}.json", partial)
+            run(command, env=env)
             partial.rename(result)
         record = json.loads(result.read_text())
         if record["threads"] != threads:
@@ -242,30 +291,27 @@ def main():
                     row["serial_fraction"] = (1 / s - 1 / n) / (1 - 1 / n)
         (args.output / "summary.json").write_text(json.dumps({"settings": settings, "table": table}, indent=2))
 
-    phases = args.phases.split(",")
-
     def measure():
-        # Every configuration once, then again: a run that is cut short still
-        # covers every point.
-        if "scaling" in phases:
-            for repeat in range(1, repeats + 1):
-                for threads in reversed(counts):
-                    cpu("scaling", threads, repeat)
-                for version, flags in (serial, continuous):
-                    gpu("scaling", version, flags, repeat)
-        if "size" in phases:
-            for repeat in range(1, repeats + 1):
-                for workload in (w for w in workloads if w.startswith("size-")):
-                    for threads in sorted({1, top}):
-                        cpu(workload, threads, repeat)
-                    gpu(workload, *serial, repeat)
-        if "full" in phases:
-            for repeat in range(1, repeats + 1):
-                cpu("full", top, repeat)
-                for version, flags in (serial, continuous):
-                    gpu("full", version, flags, repeat)
-            if top != 1:
-                cpu("full", 1, 1)  # slowest run, so last
+        # Within a phase, every configuration runs once before any repeats, so
+        # a phase that is cut short still covers as much as possible.
+        for phase in phases:
+            for repeat in range(1, (1 if phase == "full1" else repeats) + 1):
+                if phase == "size":
+                    for workload in (w for w in workloads if w.startswith("size-")):
+                        for threads in sorted({1, multi}):
+                            cpu(workload, threads, repeat)
+                        gpu(workload, *serial, repeat)
+                elif phase == "scaling":
+                    for threads in reversed(counts):
+                        cpu("scaling", threads, repeat)
+                    for version, flags in (serial, continuous):
+                        gpu("scaling", version, flags, repeat)
+                elif phase == "full":
+                    cpu("full", multi, repeat)
+                    for version, flags in (serial, continuous):
+                        gpu("full", version, flags, repeat)
+                else:
+                    cpu("full", 1, repeat)
 
     status = 0
     try:

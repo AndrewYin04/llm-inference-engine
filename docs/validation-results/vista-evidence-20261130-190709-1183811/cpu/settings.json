@@ -1,0 +1,10 @@
+{
+  "model": "/scratch/11823/andrewyin/models/Llama-3.2-1B-Instruct",
+  "dtype": "float32",
+  "quick": false,
+  "cpus_allowed": 72,
+  "cpu": "Neoverse-V2",
+  "multi": 32,
+  "omp": "OMP_PLACES=cores OMP_PROC_BIND=close",
+  "engine": "/scratch/11823/andrewyin/llm-evidence-20261130-190709-1183811/results/evidence-20261130-190709-1183811/build/inference"
+}
