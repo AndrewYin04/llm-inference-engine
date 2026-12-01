@@ -1,128 +1,88 @@
 # Scheduler and continuous batching
 
-The runner in `engine/runtime.cpp` implements both policies the proposal compares,
-over the same executor and the same GPU math:
+Both policies use the same GPU engine. **Fixed batching** admits a group and waits until every request in it finishes. **Continuous batching** fills free slots between decode steps.
 
-- **Fixed batching** (`--policy fixed`, the default) admits a group of up to
-  `--batch-size` requests and admits nothing else until every member finishes.
-- **Continuous batching** (`--policy continuous`) admits a waiting request into a
-  slot as soon as the slot's previous request finishes, between two decode steps.
+The input thread submits requests to a bounded queue at their `arrival_ms`. The main thread owns the engine, admits requests, runs decode steps, and releases finished slots.
 
-Both policies share one loop. Each iteration admits requests, runs one
-`decode_step` over every active request, and retires the requests that reached EOS
-or their output limit. The policies differ only in when admission may happen. A
-retired request's slot is released before its result is reported, so the next
-admission can reuse it.
-
-## Execution flow
+## Request flow
 
 ```text
-input thread                      scheduler (engine-owning thread)
-------------                      --------------------------------
-parse requests.json               loop:
-for each request:                   admit:  fixed      -> only when no request is active
-  sleep until arrival_ms                    continuous -> while a slot is free and a
-  push to BoundedQueue(16) ------->                       request is already queued
-close queue                                 each admission = prefill(id, prompt)
-                                    decode_step(all active ids, their last tokens)
-                                    retire finished requests: release(id), report result
+input thread                    scheduler and GPU engine
+------------                    ------------------------
+parse requests.json             admit waiting requests
+wait until arrival_ms           prefill newly admitted prompts
+push to BoundedQueue(16) ------> decode one token per active request
+close queue                     release and report finished requests
+                                repeat until input and active requests end
 ```
 
-- The input thread plays the clients. It submits each request at its `arrival_ms`
-  offset from the run start. Without `arrival_ms`, every request arrives at 0.
-- Continuous admission never blocks while requests are active; it uses
-  `BoundedQueue::try_pop`. With nothing active it blocks in `pop` until a request
-  arrives or the input ends.
-- Fixed admission blocks for the first request of a group. It then waits for the
-  group to fill, or, with `--batch-timeout-ms T`, at most `T` ms (`pop_until`). With
-  timed arrivals, `T = 0` starts a group from whatever is already waiting.
-- Latency is measured from each request's arrival time, not from when the queue
-  delivered it. Queue backpressure therefore counts as waiting time.
+The scheduler uses the interface in `engine/executor.h`:
 
-## Engine switches
+- `prefill(id, prompt)` reserves a cache slot, consumes the prompt, and returns the first generated token
+- `prefill_batch(ids, prompts)` processes several admitted prompts together
+- `decode_step(ids, last_tokens)` consumes one token per selected request and returns the next token in the same ID order
+- `release(id)` frees a slot for the next request
 
-The engine's optimizations (GPU token selection, the attention kernel, fused
-norms, projection backends, the fused output kernel, CUDA graph replay) are
-described, with their measurements, in [engine variants](engine-variants.md).
-Two engine changes matter for any run:
+The returned token enters the cache when a later decode step consumes it. The [cache guide](cache-capacity.md) explains layout and reuse.
 
-- **RoPE factor from `config.json`.** The loader reads `rope_scaling.factor`
-  instead of requiring 8, and the kernel uses it. Every public copy of the
-  checkpoint checked on November 27 declares 32, while the team's Vista config
-  declared 8. Reading the value makes the engine match whichever config the
-  Hugging Face reference also reads.
-- **No compute-capability minimum.** The engine no longer refuses GPUs below
-  compute capability 8.0. BF16 storage and conversion work on older GPUs, and
-  cuBLAS runs BF16 GEMMs with FP32 accumulation on Turing (sm_75), more slowly
-  because Turing tensor cores do not support BF16.
+An engine stays on the thread that created it. Request conversion can overlap GPU work, but prefill and decode share one GPU stream. They do not run concurrently.
 
-## Scheduling options
+Continuous admission uses `try_pop` while requests are active. When none are active, it waits for input. Fixed admission waits for the first request, then fills the group up to its size or timeout. With timed arrivals and a zero timeout, it starts from the requests already queued.
+
+## Options
 
 ```sh
 ./build/inference --model DIR --input requests.json --output results.jsonl \
-  --policy continuous --batch-size 16 --prefill batched --warmup [--ignore-eos] \
-  [--batch-timeout-ms MS] [engine switches]
+  --policy continuous --batch-size 16 --prefill batched --warmup
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--policy fixed\|continuous` | Admission policy; default `fixed` |
-| `--batch-size N` | Fixed: group size. Continuous: maximum active requests. 1 to 16, default 16 |
-| `--batch-timeout-ms MS` | Fixed only: longest wait to fill a group after its first request |
-| `--prefill serial\|batched` | One prefill per admitted request, or packs of up to 512 prompt tokens per pass; default `serial` |
-| `--ignore-eos` | Stop only at `max_new_tokens`, so every configuration generates identical counts |
-| `--warmup` | Before the timed run, prefill lengths 4, 64, 256, and 512 and one decode step at every batch size; reported separately as `warmup_ms` |
+| `--batch-size N` | Fixed group size or maximum continuous requests; 1–16, default 16 |
+| `--batch-timeout-ms MS` | Fixed only; maximum wait to fill a group after its first request |
+| `--prefill serial\|batched` | One prompt at a time or packs of up to 512 prompt tokens; default `serial` |
+| `--ignore-eos` | Generate each request's full `max_new_tokens` budget |
+| `--warmup` | Run prefill lengths 4, 64, 256, and 512 and one decode step at each batch size before timing |
 
-Request records may add `"arrival_ms"`, which must be nondecreasing through the file.
+`--preset optimized` enables batched prefill and selects the [GPU optimizations](engine-variants.md). Request records may include nondecreasing `arrival_ms` values. Without them, all requests arrive at zero.
 
-Each result line adds `arrival_ms`, `admitted_at_ms`, and `finished_at_ms`, all
-offsets from the run start, for timelines. `queue_ms`, `ttft_ms`, and `total_ms`
-are measured from arrival. The summary adds:
+## Timings and output
+
+Each completed request is written to JSONL. `arrival_ms`, `admitted_at_ms`, and `finished_at_ms` are offsets from run start. `queue_ms`, `ttft_ms`, and `total_ms` start at arrival and include waiting. `decode_ms` sums the shared decode steps in which the request participates, so it is not exclusive GPU time.
+
+The summary file includes:
 
 | Field | Meaning |
 | --- | --- |
-| `total_ms`, `ttft_ms`, `queue_ms` | Mean, p50, p95, p99, and max over requests |
-| `decode_steps` | Number of `decode_step` calls |
-| `mean_decode_batch` | Mean number of requests per decode step |
-| `slot_occupancy` | `mean_decode_batch / batch_size`: the fraction of slots doing useful work |
-| `executor_busy_fraction` | Time inside `prefill` and `decode_step`, divided by `elapsed_ms` |
-| `executor_idle_ms` | Elapsed time outside the executor: waiting for arrivals plus CPU overhead |
-| `gpu_prefill`, `gpu_decode` | Calls, rows, and CUDA event GPU time per phase; `op_ms` per operation with `--op-timing` |
+| `total_ms`, `ttft_ms`, `queue_ms` | Mean, p50, p95, p99, and maximum request times |
+| `decode_steps` | Number of decode calls |
+| `mean_decode_batch` | Mean active requests per decode step |
+| `slot_occupancy` | `mean_decode_batch / batch_size` |
+| `executor_busy_fraction` | Time inside prefill/decode divided by elapsed time |
+| `executor_idle_ms` | Waiting and CPU work outside the executor |
+| `gpu_prefill`, `gpu_decode` | Calls, rows, and CUDA-event time by phase |
 | `host_overhead_ms` | Executor wall time not covered by GPU time |
 
-## Why continuous batching produces more tokens per second
+Model loading and warmup are reported separately. `--op-timing` adds operation times and disables graph replay.
 
-A decode step reads all 2.47 GB of weights whether it advances one request or
-sixteen. Its cost therefore depends far more on the number of steps than on the
-batch size. Under fixed batching, a group runs for as many steps as its longest
-member needs, and a slot whose request has finished does no work for the rest of
-the group. Continuous batching refills that slot. The same tokens then take fewer
-steps at a larger mean batch. `tests/runtime_test.cpp` checks the step counts of a small case:
-seven requests on four slots need 14 decode steps under fixed batching and
-8 under continuous batching for the same 26 tokens.
+## Why refilling helps
 
-Continuous batching has a cost. Each admission runs a prefill between two decode
-steps, and every active request waits for it. Prefill remains serial, one prompt
-per call.
+A decode step reads the model weights while advancing the active requests. On the GH200, processing more rows changes the step cost much less than repeating a whole step. Fixed batching leaves slots idle after short requests finish. Continuous batching fills them, allowing the same output budget to finish in fewer steps.
+
+For example, the runtime test's seven requests on four slots need 14 fixed-batch decode steps or eight continuous steps for the same 26 tokens.
+
+Admission also costs time. New prompts must prefill before the next decode step, so existing requests wait. Batched prefill combines admitted prompts into passes, but it still runs sequentially with decode. Chunked prefill is future work.
 
 ## Comparing the policies
 
-`python/compare_schedulers.py` (standard library only) generates a seeded
-mixed-length workload and runs both policies in alternating fresh processes, each
-with `--warmup`. It reports medians and the proposal's two targets: at least 1.25x
-the fixed policy's output tokens per second, with p95 latency at most 1.25x the
-fixed policy's.
+`python/compare_schedulers.py` generates a seeded mixed-length workload and alternates the policies in fresh processes with in-process warmup. It reports medians and the proposal targets of at least 1.25x throughput with p95 latency at most 1.25x the fixed policy's.
 
 ```sh
 python python/compare_schedulers.py --model /path/to/llama-1b --engine ./build/inference \
   --output results/compare-$(date +%Y%m%d-%H%M%S) --requests 64 --repeats 3 --cuda-graphs
-# Timed arrivals: add --arrival-rate 0.8 (Poisson, requests per second)
 ```
 
-The workload mixes prompt lengths of 16 to 64 and 128 to 384 tokens. Output limits
-fall into three bands: 50% between 8 and 64 tokens, 35% between 64 and 128, and 15%
-between 128 and 256. EOS is ignored by default, so both policies generate the same
-tokens. Token content then has no effect on timing, and prompts are synthetic token
-IDs. Add `--stop-at-eos` to stop at EOS instead. The output directory holds the
-requests, every run's results and log, `summary.json`, `report.md`, and
-`timeline.svg`, which draws each request's waiting and active intervals.
+Add `--arrival-rate 0.8` for Poisson arrivals at 0.8 requests/s. The synthetic token prompts mix lengths 16–64 and 128–384. Half the output budgets are 8–64 tokens, 35% are 64–128, and 15% are 128–256.
+
+EOS is ignored by default to hold output counts fixed. Equal counts do not guarantee equal tokens. `--stop-at-eos` enables EOS stopping. The output directory retains requests, per-run results and logs, `summary.json`, `report.md`, and `timeline.svg`.

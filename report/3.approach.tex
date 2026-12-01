@@ -1,11 +1,12 @@
 \section{What we built}
 \label{sec:approach}
 
-The program is C++20 and CUDA, with cuBLAS and cuBLASLt for some projections;
-Python only converts text to token IDs and runs reference checks. The engine
-began as an adaptation of tiny-vllm~\cite{tinyvllm}: the loader, request API,
-cache layout, and scheduler are ours, and the original kernels are kept as the
-naive baseline.
+The program uses C++20 and CUDA, with cuBLAS and cuBLASLt for matrix
+projections. Python converts text to token IDs and runs reference checks.
+We adapted the model flow and attention code from tiny-vllm~\cite{tinyvllm}
+and built the loader, request API, cache layout, and scheduler around it.
+We kept the original kernels so each optimization could be compared with
+the same baseline.
 
 \begin{figure*}[t]
 \centering
@@ -31,17 +32,17 @@ all GPU copies and kernels share one ordered stream.}
 \label{fig:architecture}
 \end{figure*}
 
-\subsection{Threads and the executor boundary}
+\subsection{CPU threads}
 
-Two CPU threads cooperate. The \emph{input thread} plays the clients: it parses
-the request file, converts each record, waits until the request's arrival
-time, and pushes it into a bounded queue of capacity 16 (a mutex and two
-condition variables). The \emph{scheduler thread} owns the GPU engine; CUDA
-work is issued only from this thread, which the engine enforces. The queue
-adds \texttt{try\_pop} (never blocks) and \texttt{pop\_until} (blocks until a
-deadline), which the two policies need. A request's latency is measured from
-its scheduled arrival, so time spent blocked by queue backpressure still
-counts.
+Two CPU threads cooperate through a queue that holds at most 16 requests.
+The \emph{input thread} reads the request file and waits until each request's
+arrival time before adding it to the queue. The \emph{scheduler thread} owns
+the GPU engine and is the only thread allowed to issue CUDA work. A mutex
+and two condition variables protect the queue. Its \texttt{try\_pop} operation
+returns immediately when the queue is empty, while \texttt{pop\_until} can
+wait for a request until a deadline. These operations let each policy decide
+when to admit more work. Latency starts at the scheduled arrival time, so it
+includes any delay caused by a full queue.
 
 The scheduler sees the GPU only through a four-call executor interface:
 \texttt{prefill(id, prompt)} reserves a cache slot and returns the first token,
@@ -89,21 +90,24 @@ the final norm. RoPE rotates query and key heads in one launch. RMSNorm and the
 gated SiLU use vectorized loads. With the fused projections below, a layer
 launches 10 kernels instead of 16.
 
-\paragraph{Projections and output path (Rayaan).} Four projection modes:
-seven \texttt{cublasGemmEx} calls per layer; four calls on the concatenated
-weights; the four fused shapes through cuBLASLt, timing up to eight heuristic
-candidates on first use of each decode shape (at most 16 rows) and keeping the
-fastest, while prefill shapes, whose row counts rarely repeat, take the
-heuristic's first choice; and a custom
-weight-streaming kernel for decode batches of at most 16 rows, in which one
-warp per output column reads that weight row once with 16-byte loads and dots
-it with every batch row; larger batches fall back to cuBLASLt. For the output, the original copies all 128,256 logits
-per row to the CPU; the GPU mode runs an argmax kernel and copies one token,
-and the fused mode computes logits and argmax in one kernel without writing
-the 4~MB of logits. \texttt{--preset optimized} selects the measured main-suite optimizations
-and picks the projection kernel by compute capability: cuBLASLt from 8.0 on,
-where BF16 tensor cores exist, and the custom kernel below it; both use the
-separate argmax, which was faster on both GPUs we measured.
+\paragraph{Projections and output (Rayaan).} The engine has four projection
+modes. The original uses seven \texttt{cublasGemmEx} calls per layer. Joining
+Q/K/V and gate/up weights reduces this to four calls. The cuBLASLt mode uses
+those same four shapes and times up to eight candidate algorithms on the
+first use of each decode shape, keeping the fastest. Prefill shapes take the
+first suggested algorithm because their row counts rarely repeat.
+
+The fourth mode is a custom decode kernel for batches of at most 16 rows.
+One warp per output column reads a weight row once using 16-byte loads and
+multiplies it by every batch row. Larger batches fall back to cuBLASLt.
+\texttt{--preset optimized} chooses cuBLASLt on compute capability 8.0 and
+above, where BF16 tensor cores are available, and the custom kernel below it.
+
+The original output path copies all 128,256 logits per row to the CPU for
+token selection. GPU argmax reduces this transfer to one token per row.
+A third option combines logits and argmax in one kernel, avoiding a 4~MB
+logit write. The preset uses separate GPU argmax because it was faster than
+the fused option on both tested GPUs.
 
 \paragraph{Batch packing, streams, graphs (Andrew).} Token IDs, cache slots,
 positions, and the last-row index of each packed prompt go to the GPU in one
@@ -142,14 +146,14 @@ Output stream and statistics / scheduler & Single writer; the reader never modif
 \bottomrule
 \end{tabular}
 \end{table}
-Release synchronizes the stream, resets slot ownership/length and retains
-physical cache bytes. A new request overwrites its prefix; attention must
-never read beyond its current length. The scheduler waits for token readback
-before advancing a dependent decode step. GPU work is not overlapped across
-streams; pinned asynchronous copies support ordered execution, not a claim
-of simultaneous copy/compute overlap.
+Releasing a request synchronizes the stream and resets its slot ownership
+and length. The cache bytes remain allocated. A new request overwrites its
+prefix, and attention reads only that request's current length. The scheduler
+waits for the returned token before starting its next dependent decode step.
+Copies and kernels run in order on one stream, so this design does not
+overlap GPU copies with computation.
 
-\subsection{Decisions and scope changes}
+\subsection{Design choices}
 \begin{table}[h]
 \caption{Design choices and alternatives.}
 \footnotesize
@@ -162,17 +166,19 @@ Per-GPU preset & A universal custom GEMM lost on GH200 while winning on the GTX 
 \bottomrule
 \end{tabular}
 \end{table}
-The delivered engine adapts tiny-vllm; it does not rebuild llama.cpp or use
-GGUF. Compared with the initial design, the cache became fixed-slot storage,
-precision validation gained an FP32 comparison, and batched prefill, GPU
-selection and graphs became runtime controls. On November~30 we added
-optional RoPE/KV-store fusion with retained baselines; it remains outside the
-optimized preset. Paging, chunked prefill and multiple GPUs remain out of scope.
+Compared with the initial design, we chose fixed cache slots, added an FP32
+reference comparison, and made batched prefill, GPU token selection, and CUDA
+graphs runtime options. The November~30 RoPE/KV-store experiment remains on
+\path{feature/tu-cache-followup} for separate integration review. Its source
+keeps the original path and leaves fusion disabled in the optimized preset.
+Main contains the experiment's report and evidence. Paging, chunked prefill,
+and multiple GPUs remain outside this implementation.
 
 \paragraph{Cache capacity accounting.} One consumed token reserves 32 KiB
 across all 16 layers (K and V, eight KV heads, head width 64, BF16), giving
 64 MiB per slot. In the synthetic 16-request ragged fixture, useful prefixes
 occupy 110.47 MiB of the fixed 1,024 MiB allocation. Hypothetical 16-token
 pages would assign 113 MiB of payload, excluding metadata/pool overhead.
-These are reproducible capacity calculations, not measured DRAM traffic,
-a memory-allocation reduction, or an implemented paging result.
+The engine still allocates the full 1 GiB. This calculation estimates how
+much space paging could save but does not measure memory traffic or
+implement paging.

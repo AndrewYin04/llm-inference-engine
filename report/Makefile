@@ -6,7 +6,7 @@ all: paper.pdf slides.pdf
 paper.pdf: paper.tex *.tex generated/* figures/*.pdf
 	$(LATEX) --keep-logs paper.tex
 
-slides.pdf: slides.tex generated/* figures/*.pdf
+slides.pdf: slides.tex generated/* figures/*.pdf figures/*.png
 	$(LATEX) --keep-logs slides.tex
 
 figures:

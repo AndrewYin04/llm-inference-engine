@@ -1,95 +1,47 @@
-# Resume profiling and repeated benchmarks on Vista
+# Profiling on Vista
 
-Status at the end of November 10: correctness checks are recorded in
-[validation evidence](validation-results/vista-validation-20261110/README.md).
-The benchmark harness is prepared but has not run on Vista. No profiler trace
-or repeated performance result is available yet.
+The [full suite](vista-runbook.md) runs repeated benchmarks and Nsight profiles. Use this guide for a focused run. The [November 28 GH200 record](validation-results/vista-gh200-20261128/README.md) contains the completed performance results and traces.
 
-All commands below run on Vista, inside a personal repository checkout and an
-active GPU allocation. Model weights, environments, and builds on shared storage
-persist beyond the allocation, subject to the storage system's retention policy.
-They do not reserve a GPU. See [GPU access](vista-shared-workspace.md) for allocation
-instructions. Check remaining time before launching measurements:
+Run these commands in a personal checkout inside a GPU allocation. Use the same model, workload, kernel options, and stop rules when comparing versions. Keep instrumented profiles separate from ordinary timing runs.
+
+## Repeated fixed-batch runs
+
+`python/benchmark.py` runs a fixed 16-request text workload at batch sizes 1, 4, 8, and 16 in seeded shuffled order. It retains inputs, outputs, hashes, logs, medians, and ranges. This older benchmark keeps EOS enabled, so compare actual output counts as well as time.
 
 ```sh
-squeue -j "$SLURM_JOB_ID" -o "%.18i %.10M %.10L"
 module load gcc/13.2.0 cuda/12.5 python3
 source .venv-vista/bin/activate
 MODEL_DIR="$SCRATCH/models/Llama-3.2-1B-Instruct"
-```
-
-Ensure the checkpoint-compatible RoPE correction (`c411fce`) and
-`python/benchmark.py` are present. The earlier Vista checkout used direct source
-transfers because GitHub authentication failed; preserve/reconcile those changes
-before updating that checkout. Rebuild when source or toolchain changes.
-
-## Repeated fixed-batch measurements
-
-```sh
 BENCH_DIR="results/benchmark-$(date +%Y%m%d-%H%M%S)"
+mkdir -p results
 set -o pipefail
-python python/benchmark.py \
-  --model "$MODEL_DIR" \
-  --engine ./build-vista/inference \
-  --output "$BENCH_DIR" \
-  --repeats 5 \
-  --max-seconds 600 \
-  2>&1 | tee "${BENCH_DIR}.log"
+python python/benchmark.py --model "$MODEL_DIR" --engine ./build/inference \
+  --output "$BENCH_DIR" --repeats 5 --max-seconds 600 2>&1 | tee "$BENCH_DIR.log"
 ```
 
-The script generates one fixed 16-request workload with varied prompt lengths
-and output limits, then measures batch sizes 1, 4, 8, and 16 in seeded shuffled
-order for each round. It retains original inputs, outputs, per-run logs, source,
-binary and request hashes, plus medians and ranges in `summary.json`. A different
-generated-output fingerprint across batch sizes or repeats requires investigation
-before paired performance claims. EOS remains enabled, so actual token counts
-are retained and must be compared.
+The [runbook](vista-runbook.md#prepare-the-checkout-and-model) sets up `.venv-vista`. Each measurement starts a fresh engine process. The discarded warmup process can warm external caches but does not initialize CUDA state in later processes. `elapsed_ms` excludes model loading and includes inference startup work, prefill, scheduling, and output. The time limit stops new runs and leaves completed measurements intact.
 
-Each run starts a new process. One discarded process per batch size can warm
-external caches but does not warm CUDA state in measured processes. Engine
-`elapsed_ms` excludes model loading but includes first-use work during inference,
-serial prefill, scheduling, output selection, and result writing. This measures
-fresh-process application behavior, not steady-state kernel throughput. The time
-budget stops new runs; it does not interrupt an active run. Partial results are
-saved after each completed measurement.
+For the main fixed-versus-continuous comparison, use `python/compare_schedulers.py` or the full suite. Both support in-process warmup. Per-request `decode_ms` includes the shared decode steps in which that request participates, so summing it across requests double-counts GPU time.
 
-Interpret throughput alongside actual output counts and p95 request latency.
-Every request arrives at the workload start, so latency includes queueing.
-Do not sum per-request `decode_ms`: each request is charged the entire shared
-decode-step duration. Record GPU identity, software versions, source modifications,
-and workload hashes for comparisons. An eventual steady-state benchmark needs
-warm-up and repeated measurement in the same engine process.
+## Nsight Systems
 
-## One separate Nsight Systems trace
+Capture a separate fixed-batch run using the saved requests:
 
 ```sh
-command -v nsys
-nsys --version
-nsys profile \
-  --trace=cuda,cublas \
-  --sample=none \
-  --cpuctxsw=none \
+nsys profile --trace=cuda,nvtx,cublas --sample=none --cpuctxsw=none \
   --output="$BENCH_DIR/profile-b16" \
-  ./build-vista/inference \
-  --model "$MODEL_DIR" \
-  --input "$BENCH_DIR/requests.json" \
-  --output "$BENCH_DIR/profile-results.jsonl" \
-  --batch-size 16
-
-nsys stats \
-  --report cuda_gpu_kern_sum,cuda_gpu_mem_time_sum,cuda_api_sum \
-  "$BENCH_DIR/profile-b16.nsys-rep" \
-  2>&1 | tee "$BENCH_DIR/profile-summary.txt"
+  ./build/inference --model "$MODEL_DIR" --input "$BENCH_DIR/requests.json" \
+  --output "$BENCH_DIR/profile-results.jsonl" --batch-size 16
+nsys stats --report cuda_gpu_kern_sum,cuda_gpu_mem_time_sum,cuda_api_sum \
+  "$BENCH_DIR/profile-b16.nsys-rep" 2>&1 | tee "$BENCH_DIR/profile-summary.txt"
 ```
 
-If unavailable, inspect `module spider nsight` before changing toolchain modules.
-These options follow the [NVIDIA Nsight Systems user guide](https://docs.nvidia.com/nsight-systems/UserGuide/).
-Keep profiler runs separate from uninstrumented measurements. The trace includes
-model initialization; inspect the timeline to distinguish startup transfers from
-repeated decode transfers. Kernel totals alone do not identify prefill versus
-decode. Start with kernel time, transfer time, API overhead, and GPU idle gaps;
-then select individual kernels for Nsight Compute analysis.
+If `nsys` is missing, check `module spider nsight`. The options are documented in the [NVIDIA user guide](https://docs.nvidia.com/nsight-systems/UserGuide/).
 
-Keep large binary traces in results storage and copy them locally for analysis.
-Commit concise reports and provenance when available. These measurements compare
-batch sizes under the fixed scheduler; continuous scheduling is not implemented.
+The trace includes model initialization. Separate startup transfers from repeated decode work in the timeline. Use the engine's NVTX step ranges to identify phases; aggregate kernel totals do not distinguish prefill and decode. Look for long kernels, copies, API overhead, and idle gaps before choosing a kernel to inspect with Nsight Compute.
+
+## Nsight Compute
+
+The suite's `ncu` stage profiles one launch of each kernel variant with `--set full`. This avoids profiling a whole model run. It stores `ncu-kernels.ncu-rep` and `ncu-summary.csv` beside the other results.
+
+Use profiler counters to discuss memory traffic, occupancy, and instruction behavior. Useful bytes divided by elapsed time is an effective workload rate, not a measurement of DRAM bandwidth. Keep the exact configuration with each profile because graph replay and operation timing change the execution path.
