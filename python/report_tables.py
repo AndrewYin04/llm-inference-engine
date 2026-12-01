@@ -51,31 +51,35 @@ def cpu_tables(path, out):
         return rf"\newcommand{{\{name}}}{{{value}}}"
 
     allowed = summary["settings"]["cpus_allowed"]
+    multi = summary["settings"].get("multi", allowed)
+    dtype = {"bfloat16": "BF16", "float32": "FP32"}[summary["settings"]["dtype"]]
     scaling, gpu = rows("scaling", "cpu"), rows("scaling", "gpu-serial")
     if scaling and gpu and scaling[0]["threads"] == 1 and scaling[-1]["threads"] == allowed > 1:
         one, top = scaling[0], scaling[-1]
+        # The fair multithreaded baseline is the fastest one, not simply all threads.
+        best = min(scaling, key=lambda r: r["median_s"])
         fewest, most = min(r["runs"] for r in scaling + gpu), max(r["runs"] for r in scaling + gpu)
         write_csv(out / "cpu-scaling.csv", ["threads", "speedup"], [[r["threads"], r["speedup"]] for r in scaling])
         (out / "cpu-scaling-macros.tex").write_text("\n".join([
-            newcommand("cpuTopThreads", top["threads"]),
+            newcommand("cpuTopThreads", top["threads"]), newcommand("cpuDtype", dtype),
             # Leave out labels that would overlap the last one (64 beside 72).
             newcommand("cpuTicks", ",".join(str(r["threads"]) for r in scaling
                                             if r is top or r["threads"] * 1.5 < top["threads"])),
             newcommand("cpuScalingRuns", runs(fewest) if fewest == most else f"{fewest} to {most} runs")]) + "\n")
         tabular(out / "cpu-compare.tex", ["Version", "Tok/s", r"$\times$"],
                 [[label, f"{r['median_tokens_per_second']:.1f}", f"{one['median_s'] / r['median_s']:.1f}"]
-                 for label, r in (("CPU, 1 thread", one), (f"CPU, {top['threads']} threads", top),
+                 for label, r in (("CPU, 1 thread", one), (f"CPU, {best['threads']} threads", best),
                                   ("GPU, optimized", gpu[0]))], "lrr")
     else:
         print("CPU scaling is not complete: skipping its slide")
 
     full = {r["threads"]: r for r in rows("full", "cpu")}
-    if allowed > 1 and 1 in full and allowed in full:
+    if multi > 1 and 1 in full and multi in full:
         write_csv(out / "cpu-ladder.csv", ["index", "tokens_per_second"],
-                  [[-2, full[1]["median_tokens_per_second"]], [-1, full[allowed]["median_tokens_per_second"]]])
+                  [[-2, full[1]["median_tokens_per_second"]], [-1, full[multi]["median_tokens_per_second"]]])
         (out / "cpu-ladder-macros.tex").write_text("\n".join([
-            newcommand("cpuLadderThreads", allowed), newcommand("cpuLadderOneRuns", runs(full[1]["runs"])),
-            newcommand("cpuLadderTopRuns", runs(full[allowed]["runs"]))]) + "\n")
+            newcommand("cpuLadderThreads", multi), newcommand("cpuLadderDtype", dtype), newcommand("cpuLadderOneRuns", runs(full[1]["runs"])),
+            newcommand("cpuLadderTopRuns", runs(full[multi]["runs"]))]) + "\n")
     else:
         print("the full CPU workload is not complete: skipping the CPU bars")
 

@@ -316,7 +316,7 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \textbf{Decode performance} & Replaced the attention bottleneck with grouped-query attention & \ok{15--42$\times$ faster} \\ \hline
 \textbf{Concurrency bugs} & CPU and GPU sanitizer checks on the tested cases & \ok{0 reported errors} \\ \hline
 \textbf{Vista GPU access} & Developed on the laptop and ran benchmarks on Vista & \ok{Runs completed} \\ \hline
-\textbf{Run repeatability} & 5 of 15 setups gave different tokens across three identical runs, before cache fusion. The cause is unresolved & \meh{Still open} \\ \hline
+\textbf{Run repeatability} & Identical runs can give different tokens. Our headline setup gave 2 outputs in 10 runs. The cause is unresolved & \meh{Still open} \\ \hline
 \end{compacttable}\par
 \end{frame}
 
@@ -404,10 +404,10 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 
 \begin{frame}[label=notes-measurements]{Measurement notes}
 \small
-\begin{itemize}\setlength{\itemsep}{0.5em}
+\begin{itemize}\setlength{\itemsep}{0.3em}
 \item \textbf{Slides \ref{sl:ladder} and \ref{sl:controls}} use GH200 results from 64 requests and the median of three runs. On slide~\ref{sl:ladder}, each orange bar after the first adds one change. Slide~\ref{sl:controls} has the controls.
-\ifcpuladder\item \textbf{CPU bars on slide \ref{sl:ladder}} use the same 64 requests, one at a time, with Hugging Face in BF16. They show \cpuLadderOneRuns\ with 1 thread and \cpuLadderTopRuns\ with \cpuLadderThreads\ threads (median). The dashed line marks a change of both hardware and program.\fi
-\ifcpuscaling\item \textbf{Slide \ref{sl:cpu}} uses the first 8 of those requests and the median of \cpuScalingRuns\ per point. Timing leaves out model loading and warm-up.\fi
+\ifcpuladder\item \textbf{CPU bars on slide \ref{sl:ladder}} use the same 64 requests, one at a time, with Hugging Face in \cpuLadderDtype. They show \cpuLadderOneRuns\ with 1 thread and \cpuLadderTopRuns\ with \cpuLadderThreads\ threads (median). The dashed line marks a change of both hardware and program.\fi
+\ifcpuscaling\item \textbf{Slide \ref{sl:cpu}} uses the first 8 of those requests and the median of \cpuScalingRuns\ per point. Timing leaves out model loading and warm-up. The CPU uses FP32 because it was over twice as fast as BF16 in our check.\fi
 \item \textbf{Slide \ref{sl:load}} has one run per policy at each load.
 \item \textbf{Slide \ref{sl:cache-component}} shows Tu's GH200 cache experiments from Nov.~30. Four processes ran 31 paired samples per case, and the whiskers show run ranges for component latency.
 \item \textbf{Slide \ref{sl:cache-model}} uses 64 requests and 5,571 output tokens on the GH200, with five pairs per completed control. These runs use cuBLAS fused projections with graphs enabled.
@@ -418,7 +418,7 @@ Continuous/fixed & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ 
 \normalsize
 \begin{itemize}\setlength{\itemsep}{0.8em}
 \item \textbf{Slide \ref{sl:risks}} counts near ties separately in its numerical checks. Close BF16 scores can lead kernels to pick different tokens.
-\item \textbf{Run repeatability} comes from the Nov.~28 GH200 suite, with three runs per setup. The three runs of the headline preset matched. With the same preset and 1 slot, one run changed 17 of 64 requests, so prefill grouping cannot explain that case.
+\item \textbf{Run repeatability} comes from two sets of GH200 runs without cache fusion. On Nov.~28, 5 of 15 setups changed across three runs. On Nov.~30, over 10 runs each, the preset gave 2 outputs with 1 and with 16 slots. cuBLAS gave 1 output with 1 slot and 2 with 16.
 \item \textbf{Slide \ref{sl:replay}} replays two GH200 runs with the same 64 requests. Continuous batching has finished by 4.96\,s while fixed batching is still running. We reconstructed the slot lanes from request timings.
 \item \textbf{Slide \ref{sl:walkthrough}} uses Tu's GH200 attention fixture to compare both kernels across six cases. The walkthrough replays recorded results without running inference.
 \end{itemize}
