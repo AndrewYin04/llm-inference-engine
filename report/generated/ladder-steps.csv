@@ -1,0 +1,11 @@
+index,config,tokens_per_second
+0,serial-naive,188.59032605852897
+1,fixed-naive,639.3844141371284
+2,continuous-naive,1123.6769518512358
+3,+gpu-select,1318.9225930007383
+4,+fast-attention,4854.596444848051
+5,+fused-norm,5418.529646916946
+6,+fused-gemm,6214.790828235123
+7,+cublaslt,6439.791245156167
+8,+batched-prefill,6607.5249418855365
+9,+cuda-graphs,7415.201984252148
