@@ -16,6 +16,7 @@
 #
 # DIR is the worktree path the script prints. Optional settings, set before
 # "bash": MODEL_DIR=/path/to/Llama-3.2-1B-Instruct  VENV=/path/to/venv
+# MINUTES=N sets the time left yourself, instead of asking Slurm.
 #
 # Parts, most important first:
 #   cpu-core  CPU thread scaling, and run time against input size for 1 CPU
@@ -196,12 +197,19 @@ fi
 
 # ------------------------------------------------------------------- time ----
 END=
-if [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol > /dev/null; then
-    END=$(date -d "$(scontrol show job "$SLURM_JOB_ID" 2>/dev/null | grep -o 'EndTime=[^ ]*' | head -1 | cut -d= -f2)" +%s 2>/dev/null)
+if [ -n "${MINUTES:-}" ]; then
+    END=$(($(date +%s) + MINUTES * 60))
+    echo "using MINUTES=$MINUTES as the time left"
+elif [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol > /dev/null; then
+    end_text=$(scontrol show job "$SLURM_JOB_ID" 2>/dev/null | grep -o 'EndTime=[^ ]*' | head -1 | cut -d= -f2)
+    # date reads an empty string as midnight today, so only pass it a real time.
+    case $end_text in
+        [0-9][0-9][0-9][0-9]-*T*) END=$(date -d "$end_text" +%s 2>/dev/null) ;;
+    esac
 fi
 if [ -z "$END" ]; then
-    END=$(($(date +%s) + ${MINUTES:-60} * 60))
-    echo "could not read the allocation's end time; assuming ${MINUTES:-60} minutes are left (set MINUTES=N to change)"
+    END=$(($(date +%s) + 60 * 60))
+    echo "could not read the allocation's end time; assuming 60 minutes are left (set MINUTES=N to change)"
 fi
 STOP=$((END - 10 * 60))       # keep 10 minutes to zip and push
 left() { echo $((STOP - $(date +%s))); }
