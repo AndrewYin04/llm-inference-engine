@@ -1,11 +1,11 @@
 \section{Team and process}
 \label{sec:team}
 \subsection{Who owned what}
-We divided the work around the scheduler and GPU operations. The owned areas
-follow our proposal. The table links each member's work to the implementation
-and experiments. Cache-fusion files refer to the separate experimental
-branch. Because we shared implementation work and used AI tools, commit
-authorship alone does not show each person's full contribution.
+We divided responsibility around the scheduler and GPU operations, but we
+worked together on much of the implementation. The table identifies who
+followed through on each area and links that work to files and experiments.
+These are responsibility boundaries rather than claims of sole authorship.
+Cache-fusion files belong to the separate experimental branch.
 \begin{table*}[t]
 \caption{Team responsibilities and supporting work.}
 \footnotesize
@@ -21,47 +21,65 @@ Syed Rayaan Hasan (srh3787) & Projections/output optimization, numerical validat
 \end{table*}
 
 \subsection{Roles}
-The tables cover Technical Lead / Architect, Project Manager, Concurrency
-Specialist / Performance Engineer, and Software Engineer / QA Lead, using
-shorter row labels. Each member still needs to confirm
-their entries before submission, especially work involving planning and
-coordination that is not fully recorded in the repository.
+The tables shorten the required Technical Lead / Architect, Project Manager,
+Concurrency Specialist / Performance Engineer and Software Engineer / QA
+Lead labels. Planning and integration were shared, while each member
+remained responsible for following up on the work in their area.
 \newcommand{\roletable}[2]{\par\noindent\begin{minipage}{\columnwidth}\paragraph{#1}\begin{center}\footnotesize
 \begin{tabular}{@{}p{.25\columnwidth}p{0.70\columnwidth}@{}}\toprule
 Role & Contribution and evidence \\\midrule #2 \bottomrule\end{tabular}\end{center}\end{minipage}\par\medskip}
 \roletable{Tu Duong (qd867)}{
-Architect & Defined cache layout and lifetime checks in \texttt{docs/cache-capacity.md}. Kept separate and fused paths for comparison. \\
+Architect & Checked capacity and lifetime of the existing cache in \texttt{docs/cache-capacity.md}. Kept separate and fused paths for comparison. \\
 Project manager & Set up shared Vista storage and the checkpoint demonstration. Organized the Nov.~30 tests recorded in the shared-workspace guide and experiment files. \\
 Concurrency / performance & Stale-tail isolation, graph-toggle checks, paired fusion timings and failed-run diagnostics (\texttt{cache\_fusion}, \texttt{cache\_experiment.py}). \\
 Engineer / QA & Independent scalar fixture, full-cache checks and sanitizer artifacts (\texttt{tests/attention\_fixture.h}, Nov.~30 logs). \\
 }
 \roletable{Aaron Cheng (ahc993)}{
-Architect & Owned normalization/RoPE/residual interfaces and the baseline CUDA operation boundaries (\texttt{kernels.cuh}, baseline source). \\
-Project manager & Added the five-run ThreadSanitizer check to CI through PR~9. \\
-Concurrency / performance & Owned fused/vectorized elementwise kernels and launch/occupancy evaluation (\texttt{kernels.cu}, generated elementwise measurements). \\
+Architect & Followed through on normalization/RoPE/residual interfaces within the shared baseline (\texttt{kernels.cuh}, \texttt{37aa65f}). \\
+Project manager & Took the sanitizer check through PR~9 and added five repeated runs to the shared CI checks. \\
+Concurrency / performance & Responsible for elementwise variants and launch/occupancy evaluation in the shared optimization work (\texttt{kernels.cu}, generated measurements). \\
 Engineer / QA & Baseline infrastructure, tests/build integration and sanitizer CI (\texttt{CMakeLists.txt}, \texttt{6df8583}). \\
 }
 \roletable{Andrew (Tzu Chu) Yin (ay7768)}{
-Architect & Executor boundary, fixed/continuous admission and stream/graph ownership (\texttt{runtime.cpp}, \texttt{engine.cu}). \\
+Architect & Followed through on the executor boundary, admission and stream/graph ownership (\texttt{runtime.cpp}, \texttt{engine.cu}, PR~3). \\
 Project manager & Integrated feature branches through pull requests and kept the benchmark suite and results together. \\
 Concurrency / performance & Queue coordination, pinned packing, CUDA graphs, latency/throughput sweeps (runtime tests and benchmark suite). \\
 Engineer / QA & Fake-executor contracts, mode matrix, instrumentation, generated report tables and demo integration. \\
 }
 \roletable{Syed Rayaan Hasan (srh3787)}{
-Architect & Owned projection/output interfaces and model/reference integration (\texttt{gemm.cu}, loader/reference path). \\
+Architect & Responsible for projection/output interfaces and model/reference integration (\texttt{gemm.cu}, loader/reference path). \\
 Project manager & Organized the Nov.~10 Vista validation runs and kept results from failed longer-prompt checks. \\
-Concurrency / performance & Owned matrix/output comparisons and precision analysis (generated projection tables, \texttt{precision\_study.py}). \\
-Engineer / QA & Corrected model RoPE configuration and ran numerical/model checks (\texttt{c411fce}, Vista validation evidence). \\
+Concurrency / performance & Responsible for matrix/output comparisons and precision analysis in the shared GPU work (projection tables, \texttt{precision\_study.py}). \\
+Engineer / QA & RoPE correction and numerical/model checks with the team (\texttt{c411fce}, Nov.~10 Vista validation). \\
 }
 
 \subsection{How we worked}
-\textbf{TODO}
+We collaborated heavily on the code and pair programmed most of the crucial
+functions. For work we split up, each person took responsibility for a block
+and brought it back through a pull request. We reviewed the changes together
+and then integrated and tested them as a team. As a result, a commit's author
+often identifies who recorded the change rather than everyone who worked
+on it.
+
+The history through \texttt{ab24dad} records eight pull-request merges,
+including the inference baseline in PR~1, continuous batching in PR~3 and
+the sanitizer check in PR~9. On each push and pull request, CI builds and
+tests the CPU-only targets. A second job runs the runtime contract under
+ThreadSanitizer up to five times and stops if a run fails. GPU checks and
+profiling ran separately on Vista.
+
+The checkpoint presentations and \path{docs/final-report-checklist.md}
+record our milestones and remaining work. However, the retained files do
+not identify every reviewer or link every task to an issue. This limits
+what we can attribute from history alone and made the contribution tables
+harder to reconstruct.
 
 \subsection{Retrospective}
 The executor interface let us test scheduling before model weights were
 available. Likewise, component fixtures let cache testing continue while
 model access was pending. Keeping the original kernels gave us a consistent
-comparison for debugging and performance measurements.
+comparison for debugging and performance measurements, so an optimization
+could be checked without removing the working path.
 
 Model access and GPU availability should have been settled earlier. We also
 relied too heavily on branch names in runbooks and initially treated equal
@@ -70,11 +88,13 @@ change the computation even when the token count stays fixed.
 
 On the next project we would obtain model access at kickoff, pin each run's
 model and source revisions, and agree on cache lifetime before implementing
-kernels. For numerical comparisons we would record admission groups, replay
-a fixed schedule, and compare teacher-forced logits before interpreting
-free-generation differences. We would also record reviews and individual
-contributions as the work happens. The cache experiment reinforced the need
-to measure the complete program before adopting a faster component.
+kernels. For numerical comparisons we would record admission groups and
+replay a fixed schedule. Comparing logits with the same supplied tokens
+would then help separate numerical differences from later changes in the
+generated sequence. We would also record shared reviews and responsibilities
+in each pull request while the details are still fresh. The cache experiment
+reinforced the need to measure the complete program before adopting a
+faster component.
 
 \paragraph{AI assistance.} OpenAI Codex and Anthropic Claude Code assisted
 implementation, tests, analysis and writing. \texttt{AI\_LOG.md} records the

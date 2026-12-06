@@ -25,21 +25,30 @@ To regenerate them from recorded results:
 ```sh
 python3 -m pip install -r report/requirements.txt
 python3 python/report_cache_results.py
+python3 python/report_performance.py
 python3 python/report_tables.py results/<run> report/generated
 ```
 
-The cache script reads the committed GH200 archive and November 30 JSON
-records. The table script needs an extracted or newly completed suite run.
-The profiling figures use their recorded control configuration, which differs
-from the headline optimized preset.
+The cache and performance scripts read the committed GH200 archives and
+November 30 records. The table script needs an extracted or newly completed
+suite run. The [reproduction guide](../docs/report-reproduction.md) gives the
+archive extraction and all commands in order. The PDF keeps a shorter recipe.
+
+[Supporting results](../docs/report-results.md) retains the extra sweeps,
+counter measurements and older debugging results outside the PDF.
+
+The main phase figure uses the trace of the optimized preset with CUDA graphs.
+Supplemental operation timings use a separate configuration with graphs off.
+The captions identify each configuration so those results stay distinct.
 
 ## Submission checks
 
-The report must have at most 10 main pages before references. The
+This revision targets at most 10 pages including references, followed by
+appendices. The
 [submission checklist](../docs/final-report-checklist.md) tracks member
 confirmation of the role tables and the final reproduction run.
 
-Main contains the report and evidence. Experimental cache-fusion code remains
+The report includes the saved measurements. Experimental cache-fusion code remains
 on `feature/tu-cache-followup` and the review tag `final-review-20261130`.
 The team still needs to select the submitted tag and complete a fresh-clone
 Vista run at that revision. See the [Vista runbook](../docs/vista-runbook.md)

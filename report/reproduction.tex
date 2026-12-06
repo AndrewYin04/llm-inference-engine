@@ -1,68 +1,30 @@
 \section{Reproducing our results}
 \label{sec:reproduction}
-The repository is \url{https://github.com/AndrewYin04/llm-inference-engine}.
-Main contains the engine, report, and recorded results. The optional cache
-fusion implementation remains on \path{feature/tu-cache-followup}. The review
-tag \path{final-review-20261130} selects that experimental code and the report
-candidate. The team still needs to choose the submitted tag and complete a
-fresh-clone CUDA run at that exact revision on Vista.
+The repository is
+\url{https://github.com/AndrewYin04/llm-inference-engine}.
+This draft is based on \texttt{ab24dad}. Appendix~\ref{app:reproduction}
+gives the build, run and figure-generation commands. Archive preparation,
+profiling procedures and each experiment's source revision are recorded in
+\path{docs/report-reproduction.md}. Regenerating the report uses the saved
+measurements and does not require a GPU.
 
-The headline evidence comes from job 1177672, with source hash
-\path{a86e411}. The cache-model records identify \path{fe7f4dd}. The archives
-retain source and binary hashes even if an old Git hash is unavailable after
-history restacking. Tu rebuilt the CUDA targets and passed CTest and reference
-fixtures from a fresh personal sparse checkout, but that run does not replace
-the final-tag rehearsal.
+We use \path{meta-llama/Llama-3.2-1B-Instruct} at revision
+\path{898999bd25b40516fce5a5b8f0948f4c81c650bc}. Downloading it requires
+approved model access. The benchmark scripts generate the token inputs
+from fixed seeds and save them with the run. The Vista recipe includes the
+compiler and CUDA modules, allocation, build, tests and CPU comparisons.
+The full guide gives the profiling commands and separate checkout needed
+for the optional cache experiment.
 
-On a Vista login node, clone the repository and check out the review tag.
-Download the licensed model using approved Hugging Face access and revision
-\path{898999bd25b40516fce5a5b8f0948f4c81c650bc}. Keep the weights outside Git.
-The README gives the \texttt{hf download} command. Then request one node in
-\path{gh-dev} using charge code \path{TRA25006} and a two-hour \path{idev}
-session. The complete allocation command is in \path{docs/vista-runbook.md}.
-On the allocated node, set \texttt{MODEL\_DIR} to the downloaded checkpoint
-directory and run the following commands.
-{\footnotesize
-\begin{verbatim}
-MODEL_DIR=/path/to/llama-1b
-module load gcc/13.2.0 cuda/12.5 python3
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CUDA_ARCHITECTURES=90
-cmake --build build --parallel 4
-ctest --test-dir build --output-on-failure
-scripts/run_suite.sh --model "$MODEL_DIR" \
-  --arch 90 --python "$(command -v python3)" \
-  --out results/fresh-suite
-\end{verbatim}
-}
-Install \path{python/requirements.txt} in a virtual environment for the
-reference comparisons. Missing dependencies produce a SKIP result. The full
-suite also needs profiler tools and can be split across allocations with
-\path{--stages}. \path{scripts/vista_job.sbatch} runs it unattended.
-The Vista runbook covers the individual stages and archive extraction.
-
-Regenerate the main tables with \path{python/report_tables.py}, passing the
-run directory and \path{report/generated}. For the batch, context, phase,
-Nsight, and cache figures, run
-\texttt{python3 python/report\_cache\_results.py}. It reads the archived
-job 1177672 summary and SQLite trace together with the November~30 JSON
-records. Build the report and slides with Tectonic using the commands in
-\path{report/README.md}.
-
-On the cache experiment branch or review tag, use
-\path{scripts/run_cache_followup.sh} or the individual commands in the Vista
-runbook. The passing fixed control uses \path{python/cache_experiment.py}
-with \texttt{--gemm fused}, \texttt{--policy fixed}, \texttt{--slots 16},
-and \texttt{--repeats 5}. Write each run to a new output path so earlier
-results, including the failed continuous comparisons, remain available.
-The browser demo opens from \path{demo/dist/index.html} without dependencies.
+The report edits still need a final commit or tag. Before submission, one
+teammate must follow the recipe from a fresh checkout of that revision on
+Vista and retain the command log and results. That final rehearsal has not
+been completed.
 
 \paragraph{Sources and attribution.} We adapted tiny-vllm under Apache-2.0.
-nlohmann/json uses MIT, CUDA and the cuBLAS libraries use NVIDIA's licenses,
-and the checkpoint uses the Llama 3.2 Community License.
-\path{THIRD_PARTY.md} records the details~\cite{nvidia,json,llama,tinyvllm}.
-Orca introduced iteration-level scheduling, vLLM uses paged cache storage,
-Sarathi-Serve mixes chunks of prefill with decode, and FlashAttention tiles
-attention computation~\cite{orca,vllm,sarathi,flashattention}. Our engine uses
-fixed cache slots and completes admitted prefill work before continuing
-decode.
+nlohmann/json uses MIT, CUDA and cuBLAS use NVIDIA's licenses, and the model
+uses the Llama 3.2 Community License. \path{THIRD_PARTY.md} records the
+sources and licenses~\cite{nvidia,json,llama,tinyvllm}. Iteration-level
+scheduling, paged cache storage, chunked prefill and tiled attention are
+described in the cited research~\cite{orca,vllm,sarathi,flashattention}.
+The plotting scripts use Matplotlib~\cite{matplotlib}.

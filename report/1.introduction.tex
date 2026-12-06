@@ -1,30 +1,28 @@
 \section{Summary}
 \label{sec:summary}
-We built a program that answers many AI text-generation requests at once on
-one GPU, and gives each finished request's place to a waiting one immediately
-instead of making it wait for a whole group to finish.
+We built a program that generates text for several users on one GPU and
+admits waiting requests as others finish.
 
-A person can give the program a file of prompts with arrival times, have a
-small language model (Llama~3.2~1B) answer up to 16 at a time, choose either
-way of sharing the GPU, and get the answers with a report of the speed and
-each request's waiting time. A browser demo replays recorded runs.
+A user supplies prompts and their arrival times, and the program runs the
+trained Llama~3.2~1B Instruct model for up to 16 active requests. It returns
+the generated answers and records how long each request waited. We can
+either admit a fixed group and wait for it to finish or replace completed
+requests between generation steps. This second policy is continuous batching.
 
-Our proposal set this bar:
+Our proposal defined success as follows.
 \begin{quote}\small\input{generated/proposal-criterion}\end{quote}
-We measured it on one Vista GH200 node with 64 requests of mixed length that
-produced 5,571 tokens (word pieces), using the median of three runs. With 16
-requests active, immediate replacement produced 7,404 tokens per second
-against 4,103 for fixed groups, 1.80 times as many; 95 of every 100 requests
-finished within 0.72 seconds against 1.27. The 16-request, speed, and
-response-time targets are \textbf{met}. Matching a standard library is
-\textbf{partly met}: in 72 test steps our two tested versions always chose
-the same token as a high-precision reference, but some of their scores fell
-outside the tolerance we had set. Overall, the criterion is
-\textbf{partly met}.
+On one Vista GH200, 64 mixed-length requests produced 5,571 tokens, the
+pieces of text processed by the model. Continuous batching reached 7,404
+tokens per second against 4,103 for fixed groups, using the median of three
+runs. The time within which 95\% of requests finished fell from 1.27 to
+0.72 seconds. The capacity, throughput and response-time targets are
+\textbf{met}. However, some differences in model scores exceed our numerical tolerance,
+and repeated runs can produce different answers. Numerical agreement,
+and therefore the complete success criterion, is \textbf{partly met}.
 
-The GH200 determined this result: a decode step takes 1.37\,ms for one
-request and 1.50\,ms at continuous batching's average of 13, because most of
-the step is reading the same weights. Continuous batching needs 420 steps
-where fixed batching needs 872. Of its 0.752\,s run, 84\% is decode, 15\% is
-prefill, and under 1\% is CPU overhead, so further speedup has to come mainly
-from the matrix projections (Section~\ref{sec:analysis}).
+Continuous batching helps because the GH200 can process additional requests
+with little increase in the time per step. A short request no longer leaves
+an empty place while a longer one finishes, so the engine produces the same
+number of tokens in fewer steps. Our kernel changes then reduce the cost of
+each step. The remaining work is concentrated in matrix multiplication,
+which limits what further scheduling changes alone can save.

@@ -1,91 +1,81 @@
 \appendix
-\section{Cache capacity calculation}
-\label{app:cache}
-One token reserves 32\,KiB across all 16 layers: keys and values, eight KV
-heads, head width 64, and BF16. Each 2,048-token slot is therefore 64\,MiB.
-In the made-up 16-request test input, live tokens fill 110.47\,MiB of the
-fixed 1,024\,MiB. Pages of 16 tokens would need 113\,MiB, not counting page
-tables or a spare pool. This is a calculation from
-\path{python/cache_budget.py}, not a measurement: we did not build paging,
-and the engine still allocates the full 1\,GiB.
+\section{Selected supporting results}
+\label{app:results}
 
-\section{Cache-fusion experiment}
-\label{app:fusion}
-\paragraph{Checks.} The separate cache branch's fusion fixture requires byte-identical
-QKV (including row padding), every cache element and attention outputs across
-six cases. The stale-tail test compares a clean cache with finite stale
-contents for four attention/fusion combinations, with packed prefill and
-three reordered appends. A negative control verifies old tails remain present.
-Model-backed tests reuse a slot containing 513 consumed tokens for a four-token
-prompt beside a live request, then test graph capture/replay and fusion
-switching. All pass on GH200; the model tests log eight accepted near ties,
-including with fusion disabled. Model-backed memcheck reports zero errors.
+These results explain the kernel and hardware choices behind the main
+measurements. Full sweep data, trace accounting, cache calculations and
+output history are preserved in \path{docs/report-results.md} with links
+to the recorded runs.
 
-\paragraph{Measurements.} RoPE and KV append still used separate launches. Tu's experimental fused kernel
-stores the same rounded rotated K directly to the cache while retaining
-Q/K outputs and copying V. Four GH200 runs compare six shapes with 31 paired
-samples each (three warmups, alternating AB/BA). At 16 decode rows/factor 8,
-the first run falls from 6.016 to 4.544 microseconds/layer; the median
-speedup across four runs is 1.358$\times$. Figure~\ref{fig:cachefusion} shows
-the full range. Component outputs are byte-identical and the focused checks
-and sanitizers pass.
+\subsection{Operation costs}
 
-\begin{figure}[t]
-\centering\includegraphics[width=\columnwidth]{figures/cache-fusion.pdf}
-\caption{RoPE/KV-store fusion on GH200, one layer. Bar: median of four
-per-process latency ratios; whiskers: min--max. D labels decode rows, P labels
-packed prompt tokens; f is RoPE factor. Each process has 31 samples/variant.}
-\label{fig:cachefusion}
-\end{figure}
+Table~\ref{tab:ops} shows how the bottleneck changes on the Vista GH200.
+Attention dominates the original engine, while projections become the
+largest operation after optimization. These timings use CUDA events around
+each operation and disable graph replay. They therefore differ from the
+1.5\,ms graphed decode step in the headline run.
 
-In the five-pair fixed 16-slot control, 64 requests produce the same 5,571
-tokens with cuBLAS fused projections and CUDA graphs. Throughput changes
-from 3,897.59 [3,896.85--3,900.56] to 3,918.50 [3,915.98--3,920.21] tokens/s
-(median [range]), or 0.54\%. p95 latency changes from 1,342.34 to
-1,335.18 ms. Exact tokens and prefill groups match across all ten runs.
-The component gain affects a small fraction of inference; projections and
-other layers still dominate. We have no new Nsight profile establishing a
-bottleneck shift for this small extension.
-
-Continuous controls with the same projection backend complete five pairs at
-one and four slots, with throughput ratios 1.0048 and 0.9884 respectively.
-The four-slot ranges overlap. The 16-slot run fails exact tokens for one
-request and uses different prefill groups (50 versus 49). The original
-cuBLASLt-preset experiment also fails token equality, at one slot, where
-prefill grouping cannot be the cause (Section~\ref{sec:limits}). Neither experiment establishes a consistent continuous-batching gain from
-fusion. The experimental branch therefore keeps this option disabled in its
-optimized preset, and the kernel changes remain separate from main.
-
-\section{Instrumentation}
-\label{app:instr}
-The engine records a CUDA event pair around every forward pass, so each
-summary separates GPU time from executor wall time; the difference is host
-overhead. With \texttt{--op-timing} it also records events around each
-operation class (projection, attention, norm, \ldots). NVTX ranges label each
-prefill and decode step in Nsight Systems traces. Per request, the summary
-records arrival, admission, first token, and finish times, from which we
-report p50/p95/p99 latency, time to first token (TTFT), slot occupancy (mean
-decode batch divided by slots), and decode steps.
-
-\section{Results on both GPUs}
-\label{app:devices}
-Table~\ref{tab:devices} compares the two GPUs on the 64-request workload
-(median of three runs).
 \begin{table}[h]
-\caption{Best configuration on each GPU for the same workload. The GH200
-and laptop runs use the source revisions recorded in their evidence.}
+\caption{GPU time per decode step on Vista GH200, job 1177672. One
+instrumented 64-request run per configuration with continuous batching and
+5,571 output tokens. Values are rounded to 0.01\,ms, so 0.00 does not mean
+zero work.}
+\label{tab:ops}
+\small
+\input{generated/ops}
+\end{table}
+
+\subsection{Results on both GPUs}
+\label{app:devices}
+
+The scheduler gains more when adding rows changes the cost of a decode
+step only slightly. The optimized GH200 step stays near 1.5\,ms, while the
+GTX 1650 Ti grows from 13.7\,ms with one request to 18.7\,ms in fixed
+groups and 29.2\,ms under continuous batching. This helps explain the
+smaller scheduling gain on the laptop in Table~\ref{tab:devices}.
+
+\begin{table}[h]
+\caption{Best preset on each GPU for 64 requests and 5,571 output tokens.
+Three-run medians from the November 28 Vista and laptop suites. Source
+revisions are recorded with each suite.}
 \label{tab:devices}
 \small
 \begin{tabular}{lrr}
 \toprule
  & GH200 & GTX 1650 Ti \\
 \midrule
-Serial, original engine (tok/s) & \serialTokens & \msiserialTokens \\
-Best configuration (tok/s) & \bestTokens & \msibestTokens \\
-Speedup & \ladderSpeedup$\times$ & \msiladderSpeedup$\times$ \\
-Projections & cuBLASLt & custom GEMM \\
+Original serial engine (tok/s) & \serialTokens & \msiserialTokens \\
+Optimized preset (tok/s) & \bestTokens & \msibestTokens \\
+Gain over original serial & \ladderSpeedup$\times$ & \msiladderSpeedup$\times$ \\
+Projection backend & cuBLASLt & custom GEMM \\
 Continuous/fixed throughput & \schedOptThroughput$\times$ & \msischedOptThroughput$\times$ \\
 Continuous/fixed p95 latency & \schedOptLatency$\times$ & \msischedOptLatency$\times$ \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\subsection{Cache fusion}
+\label{app:fusion}
+
+Tu's experimental kernel combines RoPE with the KV-cache write. Four
+GH200 processes compare six shapes using 31 paired samples per variant
+after three warmups, alternating execution order. Component outputs match
+byte for byte and the speedup ranges from 1.14 to 1.38$\times$. At 16 decode
+rows and RoPE factor 8, the first run falls from 6.016 to
+4.544\,$\mu$s per layer, with a 1.358$\times$ median speedup across the
+four processes.
+
+The fixed 16-slot control uses five paired runs with cuBLAS fused
+projections, graphs, 64 requests and 5,571 generated tokens on the GH200
+in job 1182854.
+Median throughput rises from 3,897.59 to 3,918.50 tokens/s, a 0.54\% gain.
+The ranges are 3,896.85--3,900.56 and 3,915.98--3,920.21 tokens/s.
+p95 latency falls from 1,342.34 to 1,335.18\,ms. Tokens and prefill groups
+match in all ten runs, but this improvement covers only a small part of
+inference and has no follow-up profile showing a bottleneck shift.
+
+Continuous controls show no consistent gain and retain unresolved token
+differences. Model reuse and graph-switching tests pass with eight accepted
+near ties, and memcheck reports zero errors. These checks do not establish
+exact whole-model equivalence across configurations. The optional kernel
+remains separate from main and disabled in the experimental preset.

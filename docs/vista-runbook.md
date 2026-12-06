@@ -80,7 +80,7 @@ Compare `fixed-naive` with `continuous-naive` for the original scheduler experim
 
 `gpu_decode` and `gpu_prefill` use CUDA-event phase timings. `host_overhead_ms` is executor wall time not covered by GPU time. `ops.csv` uses separate operation timing with graphs disabled. These intervals are not an exclusive breakdown of the headline preset. The attention bandwidth figure is useful KV bytes divided by time, not measured DRAM traffic.
 
-The [testing guide](validation.md) explains the BF16 failures, FP32 comparison, and accepted near ties. For the report, the instructor approved GPU inference baselines and slot scaling in place of CPU inference baselines and CPU-thread scaling.
+The [testing guide](validation.md) explains the BF16 failures, FP32 comparison, and accepted near ties. The report also includes the [November 30 CPU and profiling measurements](validation-results/vista-evidence-20261130-190709-1183811/README.md). The [report reproduction guide](report-reproduction.md) gives the commands for those comparisons and the graph-enabled headline trace.
 
 ## Keep and inspect the results
 
@@ -102,7 +102,7 @@ Regenerate tables with `python python/report_tables.py "$RUN_DIR" report/generat
 
 ## Cache-fusion experiment
 
-The optional `--fused-rope-cache` code and its runner are on `feature/tu-cache-followup`. They are not in the main engine. The recorded review tag `final-review-20261130` identifies commit `cdf58e86876fc47f8adc7c134f82b37d0effed25` and includes the experiment commands below.
+The optional `--fused-rope-cache` code and its runner are on `feature/tu-cache-followup`. They are not in the main engine. The review tag `final-review-20261130` resolves to commit `56699bc41ee26bc11812fef3b3272b7d039381a4` and includes the experiment commands below. This is an experiment review tag, not the final submission revision.
 
 Clone that tag into a separate checkout on the login node:
 

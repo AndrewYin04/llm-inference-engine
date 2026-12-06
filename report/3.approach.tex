@@ -1,12 +1,13 @@
 \section{What we built}
 \label{sec:approach}
 
-The program uses C++20 and CUDA, with cuBLAS and cuBLASLt for matrix
-projections. Python converts text to token IDs and runs reference checks.
-We adapted the model flow and attention code from tiny-vllm~\cite{tinyvllm}
-and built the loader, request API, cache layout, and scheduler around it.
-We kept the original kernels so each optimization could be compared with
-the same baseline.
+The C++20 program receives tokenized requests and runs the model through
+CUDA kernels and cuBLAS matrix multiplication. We adapted the model flow
+and attention code from tiny-vllm~\cite{tinyvllm}, then added model checks,
+request handling and a separate cache region for each active request.
+Python handles text conversion and reference comparisons through PyTorch
+and Transformers~\cite{pytorch,transformers}. The original kernels remain
+available so we can compare a change without changing the rest of the engine.
 
 \begin{figure*}[t]
 \centering
@@ -34,97 +35,54 @@ all GPU copies and kernels share one ordered stream.}
 
 \subsection{Division of work between CPU and GPU}
 
-The GPU runs the model because it is matrix arithmetic over 2.47 GB of
-weights; CPU threads handle input, timing, and admission. Only the scheduler
-thread launches kernels. It copies inputs explicitly from pinned memory,
-without unified memory, and waits for each step's tokens before the next
-step. Transfers do not overlap computation, because both use one stream; the
-input thread can work while the GPU runs.
+The input thread reads requests and places them in a bounded queue at their
+scheduled arrival times. The scheduler thread takes requests from that queue,
+chooses the active group and launches the GPU work. Keeping these jobs on
+separate threads lets request arrival continue while the scheduler waits
+for a generation step. Latency starts at the scheduled arrival time, so a
+full queue does not hide waiting time from the measurement.
 
-Two CPU threads cooperate through a queue that holds at most 16 requests.
-The \emph{input thread} reads the request file and waits until each request's
-arrival time before adding it to the queue. The \emph{scheduler thread} owns
-the GPU engine and is the only thread allowed to issue CUDA work. A mutex
-and two condition variables protect the queue. Its \texttt{try\_pop} operation
-returns immediately when the queue is empty, while \texttt{pop\_until} can
-wait for a request until a deadline. These operations let each policy decide
-when to admit more work. Latency starts at the scheduled arrival time, so it
-includes any delay caused by a full queue.
-
-The scheduler sees the GPU only through a four-call executor interface:
-\texttt{prefill(id, prompt)} reserves a cache slot and returns the first token,
-\texttt{prefill\_batch} does the same for several prompts in one pass,
-\texttt{decode\_step(ids, tokens)} advances every listed request by one token,
-and \texttt{release(id)} frees the slot. A fake executor implements the same
-interface for the CPU tests, which check exact admission order and decode batch
-sequences.
+The GPU performs the model's parallel arithmetic. The scheduler copies token
+IDs, cache positions and slot numbers from pinned host memory, then receives
+the selected token IDs. A CUDA stream orders these copies and calculations.
+Consequently, they do not overlap each other, although the input thread can
+run during GPU execution. The scheduler waits for the returned tokens before
+starting the next dependent step. We use explicit copies rather than unified
+memory.
 
 \subsection{Scheduling policies}
 
-One loop serves both policies: admit requests, run one decode step over every
-active request, then release and report the requests that hit EOS or their
-output limit. Only admission differs. \emph{Fixed} batching admits when nothing
-is active: it blocks for one request, then waits for the group to fill or for
-an optional timeout. \emph{Continuous} batching admits between every two decode
-steps, taking any already-queued request while a slot is free, and blocks only
-when nothing is active. With \texttt{--prefill batched}, the requests admitted
-at one point are prefilled together in packs of at most 512 prompt tokens.
+Both policies process a prompt once, called \emph{prefill}, and then generate
+one token per active request in each \emph{decode} step. A request leaves when
+it reaches its output limit or generates an end-of-sequence token. Fixed
+batching waits until every member leaves before admitting another group.
+Continuous batching checks the queue between decode steps and fills available
+slots. For example, a new request can replace a short answer while a longer
+answer continues in another slot.
+
+With \texttt{--prefill batched}, the engine packs newly admitted prompts into
+calls of at most 512 prompt tokens. Prefill completes before the next decode
+step, so admitting a long prompt can delay existing answers. The scheduler
+uses the executor interface in \path{engine/executor.h}, which also lets CPU
+tests check admission order without running the model.
 
 \subsection{GPU engine}
 
-The weights (2.47 GB) and a fixed KV cache of 16 slots $\times$ 2,048 tokens
-(1 GiB) stay on the GPU. At load time the weights are laid out so that each
-layer's query/key/value and gate/up matrices are adjacent; one buffer then
-serves both separate and fused projections. Every optimization below is a
-runtime switch, and the defaults reproduce the original engine, so one process
-can compare all variants with the same weights and inputs.
+All requests share the model's weights, which stay on the GPU. Each request
+has its own key/value (KV) cache containing information computed from earlier
+tokens. Prefill writes the prompt's history, and decode appends one position
+at a time. Attention reads only that request's valid history. The fixed
+allocation holds 16 slots of 2,048 positions, or 1 GiB across the model's
+16 layers. \path{docs/report-results.md} gives the capacity calculation.
 
-\paragraph{Attention and KV cache (Tu).} The original kernel uses one thread
-block per (row, query head) with one thread per head dimension and walks the
-context serially, with repeated block barriers per score and a second pass over history. The new kernel uses one
-block per (row, key/value head) for its four query heads, so each cached key
-and value is read once instead of four times. It scores every token in
-parallel (one token per thread, 16-byte loads), forms the softmax with block
-reductions, and accumulates probabilities times values with coalesced reads.
-It keeps the original's BF16 rounding of scores and probabilities, which
-matches Hugging Face's eager attention. The KV store kernel moves 16 bytes per
-thread.
-
-\paragraph{Normalization, RoPE, residual, activation (Aaron).} A fused kernel
-adds the residual and computes the next RMSNorm in one pass, rounding the sum
-to BF16 first as the separate kernels do; the last layer's fused norm applies
-the final norm. RoPE rotates query and key heads in one launch. RMSNorm and the
-gated SiLU use vectorized loads. With the fused projections below, a layer
-launches 10 kernels instead of 16.
-
-\paragraph{Projections and output (Rayaan).} The engine has four projection
-modes. The original uses seven \texttt{cublasGemmEx} calls per layer. Joining
-Q/K/V and gate/up weights reduces this to four calls. The cuBLASLt mode uses
-those same four shapes and times up to eight candidate algorithms on the
-first use of each decode shape, keeping the fastest. Prefill shapes take the
-first suggested algorithm because their row counts rarely repeat.
-
-The fourth mode is a custom decode kernel for batches of at most 16 rows.
-One warp per output column reads a weight row once using 16-byte loads and
-multiplies it by every batch row. Larger batches fall back to cuBLASLt.
-\texttt{--preset optimized} chooses cuBLASLt on compute capability 8.0 and
-above, where BF16 tensor cores are available, and the custom kernel below it.
-
-The original output path copies all 128,256 logits per row to the CPU for
-token selection. GPU argmax reduces this transfer to one token per row.
-A third option combines logits and argmax in one kernel, avoiding a 4~MB
-logit write. The preset uses separate GPU argmax because it was faster than
-the fused option on both tested GPUs.
-
-\paragraph{Batch packing, streams, graphs (Andrew).} Token IDs, cache slots,
-positions, and the last-row index of each packed prompt go to the GPU in one
-pinned-memory copy per step. For a batched prefill, a gather kernel packs each
-prompt's last row before the output projection. All work runs on one stream.
-With \texttt{--cuda-graphs}, the first decode step at each batch size runs
-directly and is then captured, from the index upload to the token copy back,
-and later steps of that size replay the graph. cuBLAS gets a fixed workspace,
-and cuBLASLt tuning happens before capture, because neither may allocate or
-time during capture.
+The optimized attention kernel processes query heads that share keys
+together and spreads score calculations across threads. Other kernels
+combine operations that otherwise launch separately. Matrix projections
+use cuBLASLt on the GH200. After the final
+projection, a GPU reduction selects the highest-scoring token, so only its
+ID returns to the CPU. CUDA graphs record the decode launch sequence for
+each batch size and replay it with new inputs, reducing submission overhead.
+Section~\ref{sec:evaluation} compares these changes separately.
 
 \subsection{Shared data and what makes it safe}
 Table~\ref{tab:shared} lists the data both CPU threads can reach, then the
@@ -144,26 +102,24 @@ Output stream, statistics & Scheduler thread & Single owner & The reader never t
 \bottomrule
 \end{tabular}
 \end{table*}
-Releasing a request synchronizes the stream and resets its slot ownership
-and length. The cache bytes remain allocated. A new request overwrites its
-prefix, and attention reads only that request's current length. The scheduler
-waits for the returned token before starting its next dependent decode step.
-Copies and kernels run in order on one stream, so this design does not
-overlap GPU copies with computation.
+Releasing a request waits for outstanding GPU work and resets its slot
+ownership and length. The bytes remain allocated, but the next request
+overwrites its prefix and reads only its own valid positions. This permits
+slot reuse without clearing the entire cache.
 
 \subsection{Decisions that mattered}
 Table~\ref{tab:decisions} gives three decisions, with the measured reason
-where we have one. Appendix~\ref{app:instr} describes our timers.
+where we have one. Section~\ref{sec:evaluation} defines the timing intervals.
 \begin{table}[h]
 \caption{Decisions, rejected alternatives, and reasons. GH200 numbers are
 from the 64-request workload (median of three runs), except the cache sizes,
-which are calculated (Appendix~\ref{app:cache}).}
+which are calculated by \protect\path{python/cache_budget.py}.}
 \label{tab:decisions}
 \footnotesize
 \begin{tabular}{@{}p{.20\columnwidth}p{.24\columnwidth}p{.47\columnwidth}@{}}
 \toprule Decision & Alternative rejected & Reason \\
 \midrule
-One thread launches all GPU work & Several launching threads & They would complicate slot and graph reuse. CPU overhead is 5 of 752\,ms, so removing all of it saves under 1\%. \\
+One thread launches all GPU work & Several launching threads & A single owner keeps slot lifetime and graph-buffer reuse explicit while input arrival remains concurrent. \\
 Fixed 2,048-token slots & Paged cache & Simpler addressing. The cost is unused space: 110 of 1,024\,MiB holds live data in a 16-request test input. \\
 Projection kernel chosen per GPU & Custom kernel on every GPU & On the GH200 the custom kernel reached 3,660 tokens/s against 7,415 for cuBLASLt. \\
 \bottomrule
@@ -171,12 +127,9 @@ Projection kernel chosen per GPU & Custom kernel on every GPU & On the GH200 the
 \end{table}
 
 \subsection{Changes since the design document}
-Compared with the initial design, we chose fixed cache slots, added an FP32
-reference comparison, and made batched prefill, GPU token selection, and CUDA
-graphs runtime options. The November~30 RoPE/KV-store experiment remains on
-\path{feature/tu-cache-followup} for separate integration review. Its source
-keeps the original path and leaves fusion disabled in the optimized preset.
-Main contains the experiment's report and evidence. Paging, chunked prefill,
-and multiple GPUs remain outside this implementation.
-
-Appendix~\ref{app:cache} estimates what paging could save.
+The working engine uses fixed cache slots instead of paged storage. We added
+batched prefill, GPU token selection and CUDA graphs, while keeping each
+change optional for comparison. The November~30 RoPE/cache-write fusion
+remains on \path{feature/tu-cache-followup} and is disabled in its optimized
+preset because it gave no consistent continuous-batching gain. Paging,
+chunked prefill and multiple GPUs remain outside the implementation.

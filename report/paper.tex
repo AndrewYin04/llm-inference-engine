@@ -4,6 +4,9 @@
 \setcopyright{none}
 \acmConference[ECE 379K]{ECE 379K Multithreaded Programming Final Project}{December 2026}{Austin, TX}
 \usepackage{booktabs}
+\usepackage{fontspec}
+\setmonofont{lmmono10-regular.otf}[Scale=MatchLowercase]
+\usepackage{upquote}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 \usepackage{pgfplotstable}
@@ -23,7 +26,7 @@
 \begin{document}
 
 \title{Continuous Batching for GPU Transformer Inference}
-\subtitle{The Transformers --- November 30, 2026}
+\subtitle{The Transformers \quad December 5, 2026}
 
 \author{Aaron Cheng (ahc993), Andrew (Tzu Chu) Yin (ay7768),\\
 Syed Rayaan Hasan (srh3787), Tu Duong (qd867)}
@@ -31,16 +34,13 @@ Syed Rayaan Hasan (srh3787), Tu Duong (qd867)}
   \institution{The University of Texas at Austin}
 }
 \email{{ahc993, ay7768, srh3787, qd867}@eid.utexas.edu}
+\renewcommand{\shortauthors}{Cheng, Yin, Hasan and Duong}
 
 \maketitle
 
-\noindent\textbf{Team name:} The Transformers\\
-\textbf{Members:} Aaron Cheng (ahc993), Andrew (Tzu Chu) Yin (ay7768), Syed
-Rayaan Hasan (srh3787), Tu Duong (qd867)\\
-\textbf{Repository and submitted tag/commit:}
-\url{https://github.com/AndrewYin04/llm-inference-engine},
-\textbf{[tag: set at submission]}\\
-\textbf{Date:} November 30, 2026
+\noindent\url{https://github.com/AndrewYin04/llm-inference-engine}\\
+Report draft based on \texttt{ab24dad}. The final submission revision and
+fresh-clone Vista check remain pending (Section~\ref{sec:reproduction}).
 
 \input{1.introduction}
 \input{3.approach}
@@ -50,11 +50,12 @@ Rayaan Hasan (srh3787), Tu Duong (qd867)\\
 \input{team-process}
 \input{reproduction}
 
-\clearpage
 \bibliographystyle{acm}
 \bibliography{ref}
 
+\clearpage
 \input{appendix}
+\input{appendix-reproduction}
 
 \end{document}
 \endinput

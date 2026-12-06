@@ -22,7 +22,7 @@ plt.rcParams.update({'font.family': 'DejaVu Sans', 'font.size': 12, 'axes.spines
 
 def save(fig, name):
     fig.tight_layout()
-    fig.savefig(OUT / (name + '.pdf'), bbox_inches='tight')
+    fig.savefig(OUT / (name + '.pdf'), bbox_inches='tight', metadata={'CreationDate': None})
     fig.savefig(OUT / (name + '.png'), dpi=160, bbox_inches='tight')
     plt.close(fig)
 
@@ -33,7 +33,6 @@ with tarfile.open(fileobj=io.BytesIO(b''.join(p.read_bytes() for p in parts)), m
     database = tar.extractfile('vista-1177672/nsys-optimized.sqlite').read()
     trace_summary = json.load(tar.extractfile('vista-1177672/nsys-optimized.jsonl.summary.json'))
 
-# Approved replacement for CPU thread scaling: GPU batch/slot scaling.
 rows = suite['tables']['batch']
 fig, ax = plt.subplots(figsize=(5.7, 2.65))
 for policy, marker, color, style in [('fixed','s','0.45','--'),('continuous','o','0.05','-')]:
@@ -76,9 +75,10 @@ ax.set_xlim(0,5.6);ax.invert_yaxis();ax.legend(loc='lower right',frameon=False,f
 save(fig,'phase-accounting')
 
 # Real Nsight trace: scheduler call, CPU synchronization waits, GPU work/copies.
-with tempfile.NamedTemporaryFile(suffix='.sqlite') as file:
-    file.write(database);file.flush()
-    con=sqlite3.connect(file.name)
+with tempfile.TemporaryDirectory() as directory:
+    database_path = Path(directory) / 'trace.sqlite'
+    database_path.write_bytes(database)
+    con=sqlite3.connect(database_path)
     nvtx=con.execute('select n.start,n.end,coalesce(n.text,s.value) from NVTX_EVENTS n left join StringIds s on n.textId=s.id where n.end is not null order by start').fetchall()
     last_prefill=max(i for i,r in enumerate(nvtx) if r[2] and r[2].startswith('prefill'))
     windows=nvtx[last_prefill:last_prefill+3]
@@ -109,7 +109,7 @@ for i,c in enumerate(runs[0]['cases']):
     values=[r['cases'][i]['speedup'] for r in runs]
     records.append({'case':f"{'D' if c['phase']=='decode' else 'P'}{c['rows']}-f{int(c['rope_factor'])}",
                     'median':statistics.median(values),'min':min(values),'max':max(values)})
-with (GEN/'cache-fusion.csv').open('w') as f:
+with (GEN/'cache-fusion.csv').open('w', newline='') as f:
     w=csv.DictWriter(f,fieldnames=list(records[0]), lineterminator='\n');w.writeheader();w.writerows(records)
 fig,ax=plt.subplots(figsize=(5.7,2.65))
 y=[r['median'] for r in records]
