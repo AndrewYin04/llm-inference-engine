@@ -23,9 +23,13 @@ read the factor from the file. We did not record which file Aaron's
 November~30 repeat runs used. The benchmark scripts generate the token inputs
 from fixed seeds and save them with each run.
 
-\paragraph{Fresh-clone check.} Not completed at the time of this PDF:
-no teammate has yet followed Appendix~\ref{app:reproduction} from a fresh
-clone of \texttt{final-report} on Vista.
+\paragraph{Fresh-clone check.} Partly completed. On December 7 we followed
+Appendix~\ref{app:reproduction} on Vista from a fresh clone at
+\texttt{5cf8510}, whose code is identical to \texttt{final-report}: the
+requirements installed, the public model downloaded, and both checksums
+matched. The build and test job (1202540, stages
+\texttt{env:build:cpu:contracts}) was still waiting in the queue when we
+submitted this PDF, so we have no result from it.
 
 \paragraph{Sources and attribution.} We adapted tiny-vllm under Apache-2.0.
 nlohmann/json uses MIT, CUDA and cuBLAS use NVIDIA's licenses, and the model
