@@ -15,7 +15,7 @@ The report is assembled from several runs rather than a single final checkout. T
 | Cache component experiment | `3e9f7cd`, `24cc585` | `vista-cache-fusion-20261130` |
 | Cache model experiment | `fe7f4dd` | `vista-cache-model-20261130` |
 
-The current draft is based on `ab24dad`. The final submission revision and fresh-clone Vista rehearsal remain pending. Its new report-generation script must be included in the final submitted revision before a fresh clone can rebuild this draft. The pinned engine recipe below selects the existing base commit and is not a claim that the uncommitted report edits are in that commit.
+The submitted report is tag `final-report`, and the recipes below check out that tag.
 
 ## Archived figures and tables
 
@@ -65,28 +65,32 @@ On Windows, the report alone can be built with `mingw32-make -C report paper.pdf
 
 ## Vista setup and engine runs
 
-The following commands select the current report's base revision. Replace it with the final submitted commit for the required final rehearsal. On a Vista login node, run the following.
+The download is the public copy behind the main GH200 results: revision `5a8abab4` of `unsloth/Llama-3.2-1B-Instruct`. Its weights (SHA-256 `1ff795ff...538f`) match every recorded run, and its `config.json` (SHA-256 `dfb67fd8...`) sets RoPE factor 32. Meta's gated revision `898999bd`, used on November 10, has the same weights but a configuration with factor 8 (`dd3443e5...`). On a Vista login node, run the following.
 
 ```sh
 cd "$WORK"
 git clone https://github.com/AndrewYin04/llm-inference-engine.git llm-report-run
 cd llm-report-run
-git checkout --detach ab24dade1be5270e17e00fb616145596ce5199ab
-module load python3
+git checkout final-report
+mkdir -p results
+module load gcc/13.2.0 cuda/12.5 python3
 python3 -m venv .venv-vista
 source .venv-vista/bin/activate
 python -m pip install -r python/requirements.txt
 export MODEL_DIR="$SCRATCH/models/Llama-3.2-1B-Instruct"
-hf auth login
-hf download meta-llama/Llama-3.2-1B-Instruct \
-  --revision 898999bd25b40516fce5a5b8f0948f4c81c650bc \
-  --local-dir "$MODEL_DIR" \
-  --include "config.json" "generation_config.json" "tokenizer*" \
-            "special_tokens_map.json" "model.safetensors" "LICENSE.txt" "USE_POLICY.md"
-idev -A TRA25006 -p gh-dev -N 1 -n 1 -t 02:00:00
+hf download unsloth/Llama-3.2-1B-Instruct \
+  --revision 5a8abab4a5d6f164389b1079fb721cfab8d7126c --local-dir "$MODEL_DIR"
+sha256sum "$MODEL_DIR/model.safetensors" "$MODEL_DIR/config.json"
 ```
 
-Model access must already be approved for the Hugging Face account used to download the checkpoint. Keep its weights outside Git. The Python requirements pin PyTorch 2.8.0, Transformers 4.56.2, Safetensors 0.6.2 and Hugging Face Hub 0.34.4.
+To regenerate the headline table unattended, submit the following from the checkout. `results/vista-<jobid>/stages.tsv` lists each stage's result, and `bench/report.md` holds the new ladder.
+
+```sh
+sbatch --export=ALL,MODEL_DIR="$MODEL_DIR",STAGES=env:build:cpu:contracts:suite \
+  scripts/vista_job.sbatch
+```
+
+For the interactive full suite, start `idev -A TRA25006 -p gh-dev -N 1 -n 1 -t 02:00:00` instead. Keep the weights outside Git. The Python requirements pin PyTorch 2.8.0, Transformers 4.56.2, Safetensors 0.6.2 and Hugging Face Hub 0.34.4.
 
 Inside the allocation, return to the checkout if necessary and run the following. The suite builds its own CUDA executable and records each stage's PASS, FAIL or SKIP result in `stages.tsv`.
 

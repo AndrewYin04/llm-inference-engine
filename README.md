@@ -20,15 +20,14 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=90
 cmake --build build --parallel
 ```
 
-The engine loads a BF16 Safetensors checkpoint. With approved Hugging Face access, download the pinned model revision outside the repository:
+The engine loads a BF16 Safetensors checkpoint. Download the public copy behind the report's main results, outside the repository. Its weights are byte-identical to Meta's checkpoint. Its `config.json` sets RoPE factor 32, and the engine reads the factor from that file.
 
 ```sh
 python -m pip install -r python/requirements.txt
-hf download meta-llama/Llama-3.2-1B-Instruct \
-  --revision 898999bd25b40516fce5a5b8f0948f4c81c650bc \
-  --local-dir /path/to/llama-1b \
-  --include "config.json" "generation_config.json" "tokenizer*" \
-            "special_tokens_map.json" "model.safetensors" "LICENSE.txt" "USE_POLICY.md"
+hf download unsloth/Llama-3.2-1B-Instruct \
+  --revision 5a8abab4a5d6f164389b1079fb721cfab8d7126c \
+  --local-dir /path/to/llama-1b
+sha256sum /path/to/llama-1b/model.safetensors   # 1ff795ff...538f
 ```
 
 Put requests in `prompts.json`:

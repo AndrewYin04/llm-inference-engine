@@ -34,60 +34,63 @@ phase and supplementary figures. The performance script also writes
 On Windows, build the report with \texttt{mingw32-make -C report paper.pdf}.
 
 \subsection{Prepare the engine on Vista}
-The following selects the draft's base commit. The report edits still need a
-final commit or tag, followed by a fresh-clone Vista rehearsal at that revision.
-That check has not been completed. On a login node, use approved Hugging Face
-access to download the pinned model outside Git. The Python requirements pin
-PyTorch 2.8.0, Transformers 4.56.2, Safetensors 0.6.2 and Hugging Face Hub
-0.34.4~\cite{pytorch,transformers,safetensors,huggingfacehub}.
+On a Vista login node, clone the submitted tag, install the Python
+requirements and download the public model copy that the main results used.
+The requirements pin PyTorch 2.8.0, Transformers 4.56.2, Safetensors 0.6.2
+and Hugging Face Hub 0.34.4~\cite{pytorch,transformers,safetensors,huggingfacehub}.
+The two checksums printed at the end must begin \texttt{1ff795ff} and
+\texttt{dfb67fd8}.
 {\small
 \begin{verbatim}
 cd "$WORK"
 git clone https://github.com/AndrewYin04/llm-inference-engine.git llm-report-run
 cd llm-report-run
-git checkout --detach ab24dade1be5270e17e00fb616145596ce5199ab
-module load python3
+git checkout final-report
+mkdir -p results
+module load gcc/13.2.0 cuda/12.5 python3
 python3 -m venv .venv-vista
 source .venv-vista/bin/activate
 python -m pip install -r python/requirements.txt
 export MODEL_DIR="$SCRATCH/models/Llama-3.2-1B-Instruct"
-hf auth login
-hf download meta-llama/Llama-3.2-1B-Instruct \
-  --revision 898999bd25b40516fce5a5b8f0948f4c81c650bc --local-dir "$MODEL_DIR" \
-  --include "config.json" "generation_config.json" "tokenizer*" \
-            "special_tokens_map.json" "model.safetensors" "LICENSE.txt" "USE_POLICY.md"
-idev -A TRA25006 -p gh-dev -N 1 -n 1 -t 02:00:00
+hf download unsloth/Llama-3.2-1B-Instruct \
+  --revision 5a8abab4a5d6f164389b1079fb721cfab8d7126c --local-dir "$MODEL_DIR"
+sha256sum "$MODEL_DIR/model.safetensors" "$MODEL_DIR/config.json"
 \end{verbatim}
 }
-Inside the allocation, return to \path{$WORK/llm-report-run} and build for GH200.
-The suite builds its own executable and saves PASS, FAIL or SKIP for each stage.
+
+\subsection{Regenerate the headline results}
+Submit the suite as a batch job from the same directory (allocation
+\texttt{TRA25006}, queue \texttt{gh-dev}, two hours). The selected stages
+record the environment, build the engine, run the CPU and model contract
+tests, then repeat every Table~\ref{tab:ladder} configuration three times on
+the 64-request workload.
 {\small
 \begin{verbatim}
-module load gcc/13.2.0 cuda/12.5 python3
-source .venv-vista/bin/activate
-export MODEL_DIR="$SCRATCH/models/Llama-3.2-1B-Instruct"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=90
-cmake --build build --parallel 4
-ctest --test-dir build --output-on-failure
-RUN_DIR="$PWD/results/vista-$(date +%Y%m%d-%H%M%S)"
-bash scripts/run_suite.sh --model "$MODEL_DIR" --arch 90 \
-  --python "$(command -v python)" --out "$RUN_DIR"
+sbatch --export=ALL,MODEL_DIR="$MODEL_DIR",STAGES=env:build:cpu:contracts:suite \
+  scripts/vista_job.sbatch
+squeue -u "$USER"
 \end{verbatim}
 }
-Split long suites across allocations with \texttt{--stages} and a new output
-path per invocation. The recorded numerical failures remain limitations.
-Completing the suite does not imply that every stage passes.
+The job writes \path{results/vista-<jobid>.out} and
+\path{results/vista-<jobid>/}. Its \path{stages.tsv} lists PASS, FAIL or SKIP
+for each stage, and \path{bench/report.md} holds the new Table~\ref{tab:ladder}.
+Run-to-run throughput varies, so compare the new medians with the table rather
+than expecting identical values. Omitting \texttt{STAGES} runs all fourteen
+stages, including the sanitizers and profilers; those need more than one
+two-hour job, so split them with \texttt{STAGES} and a new job per subset.
+The recorded numerical failures remain limitations, so a completed suite does
+not imply that every stage passes.
 
 \subsection{Rerun the CPU comparison}
 Run the FP32 comparison in a separate allocation using the same model and
-\path{build/inference}. It generates and saves the fixed-seed inputs.
+the engine the job above built in \path{build-suite-sm90}. It generates and saves the fixed-seed inputs.
 {\small
 \begin{verbatim}
 OUT="$PWD/results/cpu-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 python -c 'import torch; print(torch.__version__); print(torch.__config__.show())' \
   > "$OUT/torch-build.txt"
-python python/cpu_baseline.py --model "$MODEL_DIR" --engine build/inference \
+python python/cpu_baseline.py --model "$MODEL_DIR" --engine build-suite-sm90/inference \
   --output "$OUT/fp32" --dtype float32 --multi 32 --repeats 3 \
   --phases size,scaling,full,full1 --time-limit 6000
 \end{verbatim}
