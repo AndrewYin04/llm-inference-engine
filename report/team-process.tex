@@ -30,25 +30,25 @@ remained responsible for following up on the work in their area.
 Role & Contribution and evidence \\\midrule #2 \bottomrule\end{tabular}\end{center}\end{minipage}\par\medskip}
 \roletable{Tu Duong (qd867)}{
 Architect & Checked capacity and lifetime of the existing cache in \texttt{docs/cache-capacity.md}. Kept separate and fused paths for comparison. \\
-Project manager & Set up shared Vista storage and the checkpoint demonstration. Organized the Nov.~30 tests recorded in the shared-workspace guide and experiment files. \\
-Concurrency / performance & Stale-tail isolation, graph-toggle checks, paired fusion timings and failed-run diagnostics (\texttt{feature/tu-cache-followup}). \\
+Project manager & Set up shared Vista storage (\texttt{961a544}) and the checkpoint demonstration. Organized the Nov.~30 tests recorded in the shared-workspace guide and experiment files. \\
+Concurrency / performance & Stale-tail isolation (checks that a reused slot ignores a longer earlier request's old cache entries), graph-toggle checks, paired fusion timings and failed-run diagnostics (\texttt{feature/tu-cache-followup}). \\
 Engineer / QA & Independent scalar fixture, full-cache checks and sanitizer artifacts (\texttt{tests/attention\_fixture.h}, Nov.~30 logs). \\
 }
 \roletable{Aaron Cheng (ahc993)}{
 Architect & Followed through on normalization/RoPE/residual interfaces within the shared baseline (\texttt{kernels.cuh}, \texttt{0df2642}). \\
 Project manager & Took the sanitizer check through PR~9 and added five repeated runs to the shared CI checks. \\
-Concurrency / performance & Responsible for elementwise variants and launch/occupancy evaluation in the shared optimization work (\texttt{kernels.cu}, generated measurements). \\
+Concurrency / performance & Responsible for elementwise variants and launch/occupancy evaluation in the shared optimization work (\texttt{kernels.cu}, \texttt{0df2642}). \\
 Engineer / QA & Baseline infrastructure, tests/build integration and sanitizer CI (\texttt{CMakeLists.txt}, \texttt{719fe0b}). \\
 }
 \roletable{Andrew (Tzu Chu) Yin (ay7768)}{
 Architect & Followed through on the executor boundary, admission and stream/graph ownership (\texttt{runtime.cpp}, \texttt{engine.cu}, PR~3). \\
-Project manager & Integrated feature branches through pull requests and kept the benchmark suite and results together. \\
+Project manager & Merged eight of the pull requests, including PR~3 and PR~4, and kept the benchmark suite and results together. \\
 Concurrency / performance & Queue coordination, pinned packing, CUDA graphs, latency/throughput sweeps (runtime tests and benchmark suite). \\
 Engineer / QA & Fake-executor contracts, mode matrix, instrumentation, generated report tables and demo integration. \\
 }
 \roletable{Syed Rayaan Hasan (srh3787)}{
 Architect & Responsible for projection/output interfaces and model/reference integration (\texttt{gemm.cu}, loader/reference path). \\
-Project manager & Organized the Nov.~10 Vista validation runs and kept results from failed longer-prompt checks. \\
+Project manager & Organized the October Vista validation runs (\texttt{d9143a6}, \texttt{efa9263}) and kept results from failed longer-prompt checks. \\
 Concurrency / performance & Responsible for matrix/output comparisons and precision analysis in the shared GPU work (projection tables, \texttt{precision\_study.py}). \\
 Engineer / QA & RoPE correction and numerical/model checks with the team (\texttt{dc077c0}, \texttt{ee8f4f5}). \\
 }
@@ -56,12 +56,14 @@ Engineer / QA & RoPE correction and numerical/model checks with the team (\textt
 \subsection{How we worked}
 We collaborated heavily on the code and pair programmed most of the crucial
 functions. For work we split up, each person took responsibility for a block
-and brought it back through a pull request. We reviewed the changes together
+and usually brought it back through a pull request; some evidence records,
+tests and the final report went to \texttt{main} as direct commits
+(for example \texttt{928da71}, \texttt{67b89cd} and \texttt{b5057ac}). We reviewed the changes together
 and then integrated and tested them as a team. As a result, a commit's author
 often identifies who recorded the change rather than everyone who worked
 on it.
 
-The history through \texttt{final-report} records ten pull-request merges,
+GitHub records eleven merged pull requests,
 including the inference baseline in PR~1, continuous batching in PR~3 and
 the sanitizer check in PR~9. We reviewed each pull request together, reading
 it on the author's machine before merging, so GitHub records no review

@@ -88,7 +88,7 @@ for version, count, label, marker, shade, style in [
     ax.plot([int(r["workload"].split("-")[1]) for r in rows], [r["median_s"] for r in rows],
             marker=marker, color=shade, linestyle=style, label=label)
 ax.set(xlabel="Prompt length (tokens)", ylabel="Generation time (s, log scale)",
-       xticks=[16, 128, 256, 512], yscale="log", yticks=[0.01, 0.1, 1, 10, 100])
+       xticks=[16, 64, 128, 256, 512], yscale="log", yticks=[0.01, 0.1, 1, 10, 100])
 ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda x, _: f"{x:g}"))
 ax.grid(which="major", alpha=0.2)
 ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 1.16), ncol=3)
@@ -153,33 +153,40 @@ copies = phases["h2d_ms"] + phases["d2h_ms"] + phases["memset_ms"]
 # Three partitions of the same window: GPU state, scheduler-thread state, and the two combined.
 rows = [
     ("GPU", [(phases["kernels_ms"], "0.25", "", "Kernels"),
-             (copies, "#c0560b", "", f"Copies: H2D {phases['h2d_ms']:.2f}, D2H {phases['d2h_ms']:.2f}, "
-                                      f"memset {phases['memset_ms']:.2f} ms"),
+             (copies, "#c0560b", "", f"Copies (H2D {phases['h2d_ms']:.2f}, D2H {phases['d2h_ms']:.2f}, "
+                                      f"memset {phases['memset_ms']:.2f} ms)"),
              (phases["gpu_gap_ms"], "white", "//", "GPU idle")]),
     ("Scheduler\nCPU thread", [(phases["cpu_other_wall_ms"], "0.85", "..", "CPU work (launch, schedule)"),
                                (phases["cpu_sync_wait_ms"], "0.6", "", "CPU waiting for GPU")]),
     ("Overlap", [(phases["gpu_during_cpu_wait_ms"], "0.45", "", "GPU busy, CPU waiting"),
-                 (phases["gpu_during_cpu_other_ms"], "0.7", "xx", "GPU busy, CPU working (overlap)"),
+                 (phases["gpu_during_cpu_other_ms"], "0.7", "xx", "GPU busy, CPU working"),
                  (phases["gpu_idle_cpu_work_ms"], "0.92", "\\\\", "GPU idle, CPU working"),
                  (phases["gpu_idle_cpu_wait_ms"], "white", "", "Both idle or waiting")]),
 ]
-fig, ax = plt.subplots(figsize=(4.9, 3.4))
+fig, ax = plt.subplots(figsize=(4.9, 3.9))
 for row, (_, pieces) in enumerate(rows):
     left = 0
+    small = 0
     for value, shade, hatch, label in pieces:
         ax.barh(row, value, left=left, color=shade, hatch=hatch, edgecolor="black", height=0.5,
                 linewidth=0.6, label=label)
-        if value > 60:
+        if value > 100:
             ax.text(left + value / 2, row, f"{value:.1f}", ha="center", va="center", fontsize=8,
                     color="white" if shade in ("0.25", "0.45") else "black",
                     bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.8} if hatch else None)
+        elif value > 15:
+            # Narrow segments: label above or below the bar so neighbours do not collide.
+            above = small % 2 == 0
+            small += 1
+            ax.text(left + value / 2, row + (-0.3 if above else 0.3), f"{value:.1f}", ha="center",
+                    va="bottom" if above else "top", fontsize=7.5)
         left += value
     assert abs(left - window) < 0.01
 ax.set(yticks=range(len(rows)), yticklabels=[r[0] for r in rows], xlim=(0, window),
        xlabel=f"Time in the {window:.1f} ms window (ms)")
-ax.invert_yaxis()
+ax.set_ylim(len(rows) - 0.2, -0.55)  # inverted; room for labels under the last bar
 ax.grid(axis="x", alpha=0.15)
-ax.legend(loc="upper center", bbox_to_anchor=(0.42, -0.3), ncol=2, frameon=False, fontsize=6.5)
+ax.legend(loc="upper center", bbox_to_anchor=(0.38, -0.28), ncol=2, frameon=False, fontsize=8)
 save(fig, "headline-phases")
 
 record = {"cpu_source": str((evidence / "cpu/summary.json").relative_to(root)),

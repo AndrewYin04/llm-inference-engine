@@ -98,7 +98,7 @@ python python/cpu_baseline.py --model "$MODEL_DIR" --engine build-suite-sm90/inf
 A timeout preserves completed trials. Rerun with the same output path and
 settings to finish them. The \texttt{full1} phase runs once.
 
-The later FP32 measurements used PyTorch 2.9.1 with NVPL BLAS, while the
+The later FP32 measurements used PyTorch 2.9.1 with NVPL BLAS (NVIDIA Performance Libraries), while the
 repository requirements pin 2.8.0 and the earlier BF16 run used OpenBLAS.
 The saved build settings identify these differences, but the wheel locations
 and complete environments were not retained. The commands above rerun the

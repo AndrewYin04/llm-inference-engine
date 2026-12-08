@@ -19,8 +19,10 @@ fixture also checks both attention kernels on six cases spanning 1--16
 requests and 16--2,047 tokens. It checks the entire 1\,GiB cache for stray
 writes. Both kernels passed on the GH200 and GTX 1650 Ti.
 
-For the full model, the proposed limits were $\mathrm{rtol}=0.02$ and
-$\mathrm{atol}=0.25$ against Hugging Face BF16. On the GH200 (job 1177672),
+For the full model, we set the limits $\mathrm{rtol}=0.02$ and
+$\mathrm{atol}=0.25$ against Hugging Face BF16 when we added the reference
+checks (\texttt{e4de3d9}); a value passes when its error is at most
+$\mathrm{atol}+\mathrm{rtol}\times|\text{reference}|$. On the GH200 (job 1177672),
 across 24 prompts with three
 steps each, the original engine passed 59 of 72 steps and the optimized
 engine passed 54, although all chosen tokens matched. We then compared
@@ -61,8 +63,9 @@ After building, run
 ctest --test-dir build --output-on-failure
 \end{verbatim}
 On each push and pull request, GitHub Actions runs the CPU scheduler,
-scalar attention and Python contract tests. It also repeats the runtime
-test five times under Clang~18 ThreadSanitizer on Ubuntu~24.04. CUDA tests
+scalar attention and Python contract tests. It also runs the runtime
+contract test under Clang~18 ThreadSanitizer on Ubuntu~24.04, up to five
+times, stopping at the first failure. CUDA tests
 run separately on the available GPUs. The November~30 GH200 Release build
 passed all three CTest suites and both attention fixtures.
 Appendix~\ref{app:reproduction} gives the commands.
@@ -81,7 +84,7 @@ once per case. Full-model racecheck and synccheck have not been run.}
 \begin{tabular}{@{}p{.22\columnwidth}p{.17\columnwidth}p{.33\columnwidth}p{.15\columnwidth}@{}}
 \toprule Tool & Machine & Input & Result \\
 \midrule
-ThreadSanitizer & GTX 1650 Ti laptop (Ubuntu) and GitHub CI & Queue and scheduler tests, five repeats each & No races \\
+ThreadSanitizer & GTX 1650 Ti laptop (Ubuntu) and GitHub CI & Runtime contract test (queue and scheduler): five clean laptop runs on Nov.~28; CI repeats up to five times & No races \\
 memcheck & Vista GH200 & Engine contracts and each kernel, job 1176902 (\texttt{a9a1eae}). Nov.~30 cache reuse and graph tests & 0 errors \\
 racecheck & Vista GH200 & Each kernel, job 1176902. Six fusion cases; four where a reused slot still holds a longer request's old entries & 0 errors or warnings \\
 synccheck & Vista GH200 & Same kernel cases as racecheck & 0 errors \\

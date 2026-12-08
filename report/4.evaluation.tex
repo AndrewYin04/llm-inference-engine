@@ -5,7 +5,8 @@
 
 We measured the engine on TACC Vista using the same Llama 3.2 1B Instruct
 weights and request tokens across configurations. The main workload submits
-64 mixed-length requests together. Ignoring EOS fixes the output budget at
+64 mixed-length requests together. Ignoring EOS, the end-of-sequence token that would stop a request early,
+fixes the output budget at
 5,571 tokens, although floating-point differences can change the token IDs.
 Table~\ref{tab:method} gives the measurement conditions. Separate kernel
 experiments and the GTX 1650 Ti comparison are summarized in
@@ -31,11 +32,12 @@ Placement & CPU baseline sets \texttt{OMP\_PLACES=cores}, \texttt{OMP\_PROC\_BIN
 
 \subsection{Baselines}
 
-The CPU baseline uses Hugging Face Transformers with PyTorch SDPA attention
+The CPU baseline uses Hugging Face Transformers with PyTorch SDPA (scaled dot-product attention)
 and a KV cache. It runs one request at a time with either one or several
-library threads. We chose FP32 because two short trials per setting found
-it more than twice as fast as BF16 at both one and 32 threads on Grace
-using the same PyTorch 2.9.1 build.
+library threads. We chose FP32 because it was more than twice as fast as BF16
+on Grace with the same PyTorch 2.9.1 build: for a 64-token prompt and 32
+output tokens, FP32 took 8.90\,s against 21.36\,s at one thread and
+0.858\,s against 2.224\,s at 32 threads (two trials per setting).
 Our GPU engine uses BF16. The comparison therefore measures these working
 implementations, including their different precision and batching choices.
 It does not isolate the effect of moving identical code to the GPU.
@@ -90,7 +92,7 @@ arrival to its first generated token, and Occ. is the fraction of slots in use.}
 
 Table~\ref{tab:ladder} separates these improvements. Continuous batching
 raises throughput \schedOptThroughput$\times$ over optimized fixed batching
-while reducing p95 latency to \schedOptLatency$\times$. Fixed groups need
+while reducing p95 latency (the 95th-percentile request latency) to \schedOptLatency$\times$. Fixed groups need
 872 decode steps because finished requests leave empty slots until their
 group ends. Continuous admission uses 420 steps and raises average slot
 use from 0.39 to 0.82. Each step costs about 1.5\,ms in either case, so
@@ -184,9 +186,10 @@ or 55\% of decode time. These operation timings
 disable graphs and should not be equated with the 1.5\,ms graphed step.
 
 The remaining ladder changes reduce launch, selection, and projection
-costs. GPU token selection removes roughly 0.75\,s of host work per run,
+costs. GPU token selection removes roughly 0.75\,s of host work per run
+(job 1177672, three-run medians),
 and graph replay adds 12\% throughput after the other changes. Some ideas
-did not transfer between GPUs. Our custom GEMM and fused output help the
+did not transfer between GPUs. Our custom GEMM (general matrix multiply) and fused output help the
 GTX 1650 Ti but reduce GH200 throughput, so the preset selects by compute
 capability. Tu's RoPE/cache fusion is 1.14--1.38$\times$ faster in isolation
 yet adds only 0.54\% to fixed-batch throughput and no consistent continuous

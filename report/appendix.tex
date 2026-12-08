@@ -31,7 +31,8 @@ zero work.}
 The scheduler gains more when adding rows changes the cost of a decode
 step only slightly. The optimized GH200 step stays near 1.5\,ms, while the
 GTX 1650 Ti grows from 13.7\,ms with one request to 18.7\,ms in fixed
-groups and 29.2\,ms under continuous batching. This helps explain the
+groups and 29.2\,ms under continuous batching (Nov.~28 laptop suite
+\path{msi-gtx1650ti-20261128b}, three-run medians). This helps explain the
 smaller scheduling gain on the laptop in Table~\ref{tab:devices}.
 
 \begin{table}[h]

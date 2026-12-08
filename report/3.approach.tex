@@ -121,7 +121,7 @@ which are calculated by \protect\path{python/cache_budget.py}.}
 \toprule Decision & Alternative rejected & Reason \\
 \midrule
 One thread launches all GPU work & Several launching threads & A single owner keeps slot lifetime and graph-buffer reuse explicit while input arrival remains concurrent. \\
-Fixed 2,048-token slots & Paged cache & Simpler addressing. The cost is unused space: 110 of 1,024\,MiB holds live data in a 16-request test input. \\
+Fixed 2,048-token slots & Paged cache & Simpler addressing. The cost is unused space: in the synthetic 16-request \texttt{ragged-16} input, only 110 of 1,024\,MiB holds live data (\path{docs/cache-capacity.md}). \\
 Projection kernel chosen per GPU & Custom kernel on every GPU & On the GH200 the custom kernel reached 3,660 tokens/s against 7,415 for cuBLASLt. \\
 \bottomrule
 \end{tabular}
@@ -130,7 +130,8 @@ Projection kernel chosen per GPU & Custom kernel on every GPU & On the GH200 the
 \subsection{Changes since the design document}
 The working engine uses fixed cache slots instead of paged storage. We added
 batched prefill, GPU token selection and CUDA graphs, while keeping each
-change optional for comparison. The November~30 RoPE/cache-write fusion
+change optional for comparison. The November~30 fusion of RoPE (rotary position embedding, which
+rotates query and key vectors by token position) with the cache write
 remains on \path{feature/tu-cache-followup} and is disabled in its optimized
 preset because it gave no consistent continuous-batching gain. Paging,
 chunked prefill and multiple GPUs remain outside the implementation.
