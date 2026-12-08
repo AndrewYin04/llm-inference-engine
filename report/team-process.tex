@@ -5,17 +5,17 @@ We divided responsibility around the scheduler and GPU operations, but we
 worked together on much of the implementation. The table identifies who
 followed through on each area and links that work to files and experiments.
 These are responsibility boundaries rather than claims of sole authorship.
-Cache-fusion files belong to the separate experimental branch.
+Cache-fusion files are on the branch \texttt{feature/tu-cache-followup}, which is not merged; every other commit cited here is in \texttt{final-report}.
 \begin{table*}[t]
 \caption{Team responsibilities and supporting work.}
 \footnotesize
 \begin{tabular}{@{}p{.22\textwidth}p{.38\textwidth}p{0.35\textwidth}@{}}
 \toprule Member (EID) & Owned & Evidence \\
 \midrule
-Tu Duong (qd867) & Decode attention/KV-cache correctness and optimization; model-free fixtures; RoPE/cache fusion and its limits & \texttt{tests/attention\_demo.cu}, \texttt{tests/cache\_fusion.cu}, \texttt{python/cache\_experiment.py}; commits \texttt{3e9f7cd}, \texttt{24cc585}; Nov.~30 evidence. \\
-Aaron Cheng (ahc993) & Norm, RoPE, residual and activation kernels; build and QA infrastructure & \texttt{engine/kernels.cu}; baseline commits \texttt{37aa65f}/\texttt{8ce291e}; sanitizer CI \texttt{6df8583}, PR~9. \\
-Andrew (Tzu Chu) Yin (ay7768) & Scheduler, packing, concurrency coordination, streams, graphs and end-to-end evaluation & \texttt{engine/runtime.cpp}, \texttt{engine/engine.cu}, \texttt{python/bench\_suite.py}; PR~3 and PR~4; GPU optimization integration \texttt{5358569}. \\
-Syed Rayaan Hasan (srh3787) & Projections/output optimization, numerical validation, model integration and Vista checks & \texttt{engine/gemm.cu}, \texttt{python/reference.py}, \texttt{python/precision\_study.py}; RoPE correction \texttt{c411fce}; Nov.~10 Vista evidence. \\
+Tu Duong (qd867) & Decode attention/KV-cache correctness and optimization; model-free fixtures; RoPE/cache fusion and its limits & \texttt{tests/attention\_demo.cu}, \texttt{tests/attention\_fixture.h} (\texttt{0ff3640}); Vista attention checks \texttt{73b9a0c}; cache capacity \texttt{928da71}; cache fusion on \texttt{feature/tu-cache-followup} (\texttt{3e9f7cd}, \texttt{24cc585}). \\
+Aaron Cheng (ahc993) & Norm, RoPE, residual and activation kernels; build and QA infrastructure & \texttt{engine/kernels.cu} (\texttt{0df2642}); runtime, loader and references (\texttt{33e152e}, \texttt{9ff9cce}, \texttt{e4de3d9}); sanitizer CI \texttt{719fe0b}, PR~9. \\
+Andrew (Tzu Chu) Yin (ay7768) & Scheduler, packing, concurrency coordination, streams, graphs and end-to-end evaluation & \texttt{engine/runtime.cpp}, \texttt{engine/engine.cu}, \texttt{python/bench\_suite.py}; PR~3 and PR~4; continuous batching \texttt{469acec}; optimized kernels \texttt{f0f428f}. \\
+Syed Rayaan Hasan (srh3787) & Projections/output optimization, numerical validation, model integration and Vista checks & \texttt{engine/gemm.cu}, \texttt{python/reference.py}, \texttt{python/precision\_study.py}; RoPE correction \texttt{dc077c0}; Vista validation \texttt{ee8f4f5}, \texttt{80d8309}. \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -31,14 +31,14 @@ Role & Contribution and evidence \\\midrule #2 \bottomrule\end{tabular}\end{cent
 \roletable{Tu Duong (qd867)}{
 Architect & Checked capacity and lifetime of the existing cache in \texttt{docs/cache-capacity.md}. Kept separate and fused paths for comparison. \\
 Project manager & Set up shared Vista storage and the checkpoint demonstration. Organized the Nov.~30 tests recorded in the shared-workspace guide and experiment files. \\
-Concurrency / performance & Stale-tail isolation, graph-toggle checks, paired fusion timings and failed-run diagnostics (\texttt{cache\_fusion}, \texttt{cache\_experiment.py}). \\
+Concurrency / performance & Stale-tail isolation, graph-toggle checks, paired fusion timings and failed-run diagnostics (\texttt{feature/tu-cache-followup}). \\
 Engineer / QA & Independent scalar fixture, full-cache checks and sanitizer artifacts (\texttt{tests/attention\_fixture.h}, Nov.~30 logs). \\
 }
 \roletable{Aaron Cheng (ahc993)}{
-Architect & Followed through on normalization/RoPE/residual interfaces within the shared baseline (\texttt{kernels.cuh}, \texttt{37aa65f}). \\
+Architect & Followed through on normalization/RoPE/residual interfaces within the shared baseline (\texttt{kernels.cuh}, \texttt{0df2642}). \\
 Project manager & Took the sanitizer check through PR~9 and added five repeated runs to the shared CI checks. \\
 Concurrency / performance & Responsible for elementwise variants and launch/occupancy evaluation in the shared optimization work (\texttt{kernels.cu}, generated measurements). \\
-Engineer / QA & Baseline infrastructure, tests/build integration and sanitizer CI (\texttt{CMakeLists.txt}, \texttt{6df8583}). \\
+Engineer / QA & Baseline infrastructure, tests/build integration and sanitizer CI (\texttt{CMakeLists.txt}, \texttt{719fe0b}). \\
 }
 \roletable{Andrew (Tzu Chu) Yin (ay7768)}{
 Architect & Followed through on the executor boundary, admission and stream/graph ownership (\texttt{runtime.cpp}, \texttt{engine.cu}, PR~3). \\
@@ -50,7 +50,7 @@ Engineer / QA & Fake-executor contracts, mode matrix, instrumentation, generated
 Architect & Responsible for projection/output interfaces and model/reference integration (\texttt{gemm.cu}, loader/reference path). \\
 Project manager & Organized the Nov.~10 Vista validation runs and kept results from failed longer-prompt checks. \\
 Concurrency / performance & Responsible for matrix/output comparisons and precision analysis in the shared GPU work (projection tables, \texttt{precision\_study.py}). \\
-Engineer / QA & RoPE correction and numerical/model checks with the team (\texttt{c411fce}, Nov.~10 Vista validation). \\
+Engineer / QA & RoPE correction and numerical/model checks with the team (\texttt{dc077c0}, \texttt{ee8f4f5}). \\
 }
 
 \subsection{How we worked}
@@ -63,13 +63,17 @@ on it.
 
 The history through \texttt{final-report} records ten pull-request merges,
 including the inference baseline in PR~1, continuous batching in PR~3 and
-the sanitizer check in PR~9. On each push and pull request, CI builds and
+the sanitizer check in PR~9. We reviewed each pull request together, reading
+it on the author's machine before merging, so GitHub records no review
+comments from people; its only recorded reviews are Copilot's automated
+comments. We tracked tasks through the checkpoint presentations and
+\path{docs/final-report-checklist.md}, not GitHub issues or milestones.
+On each push and pull request, CI builds and
 tests the CPU-only targets. A second job runs the runtime contract under
 ThreadSanitizer up to five times and stops if a run fails. GPU checks and
 profiling ran separately on Vista.
 
-The checkpoint presentations and \path{docs/final-report-checklist.md}
-record our milestones and remaining work. All four of us took part in
+All four of us took part in
 nearly every step, from design through debugging and measurement, and we
 contributed about equally to almost everything. Git history alone therefore
 does not show who did the work: a commit's author mostly records whose

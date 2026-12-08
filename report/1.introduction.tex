@@ -12,7 +12,9 @@ requests between generation steps. This second policy is continuous batching.
 Our proposal defined success as follows.
 \begin{quote}\small\input{generated/proposal-criterion}\end{quote}
 On one Vista GH200, 64 mixed-length requests produced 5,571 tokens, the
-pieces of text processed by the model. Continuous batching reached 7,404
+pieces of text processed by the model. We report tokens per second for the
+proposal's words per second; both policies generate the same 5,571 tokens,
+so their ratio is the same in either unit. Continuous batching reached 7,404
 tokens per second against 4,103 for fixed groups, using the median of three
 runs. The time within which 95\% of requests finished fell from 1.27 to
 0.72 seconds. The capacity, throughput and response-time targets are

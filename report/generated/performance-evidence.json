@@ -437,6 +437,8 @@
     "window_start_ns": 2111649344,
     "window_end_ns": 2951544928,
     "prefill_calls": 50,
-    "decode_calls": 420
+    "decode_calls": 420,
+    "gpu_idle_cpu_wait_ms": 20.23333200000002,
+    "gpu_idle_cpu_work_ms": 83.59060899999997
   }
 }

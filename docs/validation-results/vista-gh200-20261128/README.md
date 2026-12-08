@@ -12,12 +12,14 @@ cat vista-runs.tar.gz.part-* | tar xzf - -C ../../../../results        # 1176854
 cat vista-1177672.tar.gz.part-* | tar xzf - -C ../../../../results     # 1177672
 ```
 
+Commit IDs are the ones in the `final-report` history. The job logs record earlier IDs for the same code (`814ba41`, `8e68efc`, `a86e411`, `dea3e73`).
+
 | Job | Commit | Stages | Result |
 | --- | --- | --- | --- |
-| 1176854 | 814ba41 | all 14 | Suite, kernel references, model references, precision, kernel benchmarks, Nsight Systems and Compute PASS. contracts, modes, and sanitizers FAIL: two variants chose different tokens where the BF16 logits tied, and memcheck inherited the contracts' exit code (all sanitizers reported 0 errors) |
-| 1176902 | 8e68efc | env, build, contracts, modes, sanitizers | All PASS after the contracts accepted near ties under teacher forcing: 1 near tie in the contracts, 8 in the modes; memcheck, racecheck, synccheck 0 errors |
-| 1177672 | a86e411 | env, build, contracts, modes, model-ref, precision, suite, nsys | All PASS, with the per-GPU preset and cuBLASLt tuning limited to decode shapes |
-| 1177696 | dea3e73 | env, build, contracts | All PASS, including Tu's attention fixture for both kernels: 6/6 cases, 0 cache mismatches; fast kernel 40.5 us against 1,679 us at 2,047 tokens. Files in `attention-fixture-1177696/` |
+| 1176854 | 291c8cf | all 14 | Suite, kernel references, model references, precision, kernel benchmarks, Nsight Systems and Compute PASS. contracts, modes, and sanitizers FAIL: two variants chose different tokens where the BF16 logits tied, and memcheck inherited the contracts' exit code (all sanitizers reported 0 errors) |
+| 1176902 | a9a1eae | env, build, contracts, modes, sanitizers | All PASS after the contracts accepted near ties under teacher forcing: 1 near tie in the contracts, 8 in the modes; memcheck, racecheck, synccheck 0 errors |
+| 1177672 | a996d04 | env, build, contracts, modes, model-ref, precision, suite, nsys | All PASS, with the per-GPU preset and cuBLASLt tuning limited to decode shapes |
+| 1177696 | 18ca81c | env, build, contracts | All PASS, including Tu's attention fixture for both kernels: 6/6 cases, 0 cache mismatches; fast kernel 40.5 us against 1,679 us at 2,047 tokens. Files in `attention-fixture-1177696/` |
 
 The report's end-to-end numbers come from 1177672; its kernel
 microbenchmarks and Nsight Compute data from 1176854, whose kernels are the

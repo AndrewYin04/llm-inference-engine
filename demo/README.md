@@ -42,7 +42,7 @@ The architecture panel shows Llama's decoder-only forward pass, prefill and deco
 ## Source records
 
 - GH200 suite and kernel benchmark: [`vista-gh200-20261128`](../docs/validation-results/vista-gh200-20261128/). The archive README explains how to reassemble the split files.
-- GH200 attention fixture: [`attention-fixture-1177696`](../docs/validation-results/vista-gh200-20261128/attention-fixture-1177696/), job 1177696 at commit `dea3e73`, from Tu's tests.
+- GH200 attention fixture: [`attention-fixture-1177696`](../docs/validation-results/vista-gh200-20261128/attention-fixture-1177696/), job 1177696 at commit `18ca81c`, from Tu's tests.
 - GTX 1650 Ti suite: [`msi-gtx1650ti-20261128b`](../docs/validation-results/msi-gtx1650ti-20261128b/).
 - Midpoint timings and answers: Rayaan's [`vista-fixed-batch-demo-20261110`](../docs/validation-results/vista-fixed-batch-demo-20261110/) and [`vista-midpoint-text-demo-20261110`](../docs/validation-results/vista-midpoint-text-demo-20261110/).
 - Original attention checks: Tu's [`attention-20261110-142939`](../docs/checkpoint-evidence/attention-20261110-142939/).

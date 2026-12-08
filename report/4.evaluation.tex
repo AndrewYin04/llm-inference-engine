@@ -81,7 +81,8 @@ the same 32 output tokens.
 \caption{Optimization ladder on the Vista GH200. Each row through
 \texttt{+cuda-graphs} adds one change. The last five rows are controls.
 All use 64 mixed-length requests and 5,571 output tokens, with three-run
-medians. ms/step is GPU decode time and Occ. is the fraction of slots in use.}
+medians. ms/step is GPU decode time, TTFT is the time from a request's
+arrival to its first generated token, and Occ. is the fraction of slots in use.}
 \label{tab:ladder}
 \small
 \input{generated/ladder}
@@ -101,21 +102,23 @@ It is not the scheduler's gain alone.
 \centering\includegraphics[width=\columnwidth]{figures/headline-phases.pdf}
 \caption{Measured activity in one Vista GH200 headline trace, job 1183811.
 The optimized preset uses continuous batching, 16 slots, graphs, and the
-64-request workload. Bars account for the same 839.90\,ms window from the
-first measured prefill to the last decode. They are totals rather than a
-timeline and must not be added together.}
+64-request workload. Each bar splits the same 839.9\,ms window, from the
+first measured prefill to the last decode, into totals (not a timeline):
+by GPU state, by scheduler-thread state, and by the two combined.}
 \label{fig:phases}
 \end{figure}
 
-Figure~\ref{fig:phases} uses a graph-node trace to separate kernels from
-copies and gaps. Kernels occupy 733.76\,ms, or 87.4\% of this window.
-Host-to-device copies take 0.82\,ms, device-to-host copies 0.69\,ms, and
-device clearing 0.81\,ms. The remaining 103.82\,ms has no recorded GPU
-activity. The scheduler spends 715.93\,ms inside CUDA synchronization
-calls, overlapping recorded GPU activity for 695.69\,ms. Its remaining 123.97\,ms
-includes launches and scheduling, rather than exclusively useful CPU work.
-\path{docs/report-results.md} gives the overlap accounting. The profiled
-run takes 0.842\,s, so we retain the unprofiled ladder for throughput.
+Figure~\ref{fig:phases} uses an Nsight Systems trace that records each kernel inside the CUDA
+graphs to split the run by phase. Kernels run for 733.8\,ms, 87.4\% of the
+window; host-to-device copies take 0.82\,ms, device-to-host copies 0.69\,ms
+and memory clears 0.81\,ms, because only token IDs and slot indices cross
+the bus. The GPU is idle for 103.8\,ms. The scheduler thread spends
+124.0\,ms on CPU work (launching, admission and bookkeeping) and 715.9\,ms
+waiting for the GPU. The third bar shows the overlap: the GPU is busy for
+695.7\,ms while the CPU waits and for 40.4\,ms while the CPU works, and
+83.6\,ms of CPU work leaves the GPU idle. That serial CPU time is most of the
+GPU's idle time. The profiled run takes 0.842\,s, so throughput numbers come
+from the unprofiled ladder.
 
 \subsection{Analysis}
 \label{sec:analysis}
@@ -143,8 +146,7 @@ The Nov.~30 Nsight Compute run compares the two attention kernels at
 DRAM throughput and 9.24\% of peak SM throughput. The fast kernel reaches
 851.77\,GB/s, or 21.19\% of peak DRAM throughput, and 21.66\% of peak SM
 throughput. Achieved occupancy changes only from 11.61\% to 12.49\%.
-This does not support a simple claim that either kernel saturates memory
-or compute. The fast kernel launches just 128 blocks on 132 SMs, and its
+Neither kernel is near the memory or compute limit. The fast kernel launches just 128 blocks on 132 SMs, and its
 global loads use 26.7 of each 32-byte sector on average. Parallelism and
 unused transferred bytes remain limits. We did not collect a divergence
 counter for this case.
@@ -157,9 +159,12 @@ headline run, decode takes 632\,ms, prefill 112\,ms, and executor overhead
 about 5\,ms within 0.752\,s total. Removing prefill and overhead entirely
 would give only about 1.2$\times$. To halve total time while leaving those
 parts unchanged, decode would need to fall to 259\,ms, about 2.4$\times$
-faster. The operation profile places projections and output at roughly
-two thirds of decode time, so another factor of two needs improvements
-there as well as in the remaining kernels.
+faster. Each 1.5\,ms decode step reads the 2.47\,GB of weights, about
+1.6\,TB/s or 41\% of the 4.0\,TB/s DRAM peak implied by the Nsight Compute
+percentages, so weight reads alone would allow that 2.4$\times$ only at
+nearly full bandwidth. The operation profile places projections and output
+at roughly two thirds of decode time, so another factor of two needs
+improvements there as well as in the remaining kernels.
 
 \subsection{One optimization, start to finish}
 

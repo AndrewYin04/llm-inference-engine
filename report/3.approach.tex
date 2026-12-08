@@ -78,7 +78,8 @@ allocation holds 16 slots of 2,048 positions, or 1 GiB across the model's
 The optimized attention kernel processes query heads that share keys
 together and spreads score calculations across threads. Other kernels
 combine operations that otherwise launch separately. Matrix projections
-use cuBLASLt on the GH200. After the final
+use cuBLASLt on the GH200, NVIDIA's matrix-multiply library that lets the
+engine time several algorithms for each matrix shape and keep the fastest. After the final
 projection, a GPU reduction selects the highest-scoring token, so only its
 ID returns to the CPU. CUDA graphs record the decode launch sequence for
 each batch size and replay it with new inputs, reducing submission overhead.

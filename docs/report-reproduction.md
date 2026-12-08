@@ -8,12 +8,12 @@ The report is assembled from several runs rather than a single final checkout. T
 
 | Measurement | Recorded source | Evidence under `docs/validation-results` |
 | --- | --- | --- |
-| Main GPU ladder and sweeps | `a86e411` | `vista-gh200-20261128`, job 1177672 |
-| GPU component timings | `814ba41` | Same archive, job 1176854 |
+| Main GPU ladder and sweeps | `a996d04` | `vista-gh200-20261128`, job 1177672 |
+| GPU component timings | `291c8cf` | Same archive, job 1176854 |
 | CPU BF16 and repeat checks | `e85aa26` | `vista-evidence-20261130-172955-1183525` |
 | CPU FP32 and final phase trace | `b2b49e8` | `vista-evidence-20261130-190709-1183811` |
 | Cache component experiment | `3e9f7cd`, `24cc585` | `vista-cache-fusion-20261130` |
-| Cache model experiment | `fe7f4dd` | `vista-cache-model-20261130` |
+| Cache model experiment | `fe7f4dd` (branch `feature/tu-cache-followup`) | `vista-cache-model-20261130` |
 
 The submitted report is tag `final-report`, and the recipes below check out that tag.
 

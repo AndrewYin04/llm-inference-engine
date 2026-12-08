@@ -147,28 +147,39 @@ phases = {"window_ms": window, "whole_run_ms": summary["elapsed_ms"],
           "window_start_ns": start, "window_end_ns": end,
           "prefill_calls": summary["prefill_calls"], "decode_calls": summary["decode_steps"]}
 assert 0 <= phases["outside_window_ms"] < 5
-fig, ax = plt.subplots(figsize=(4.9, 2.6))
-bars = [
-    [(phases["kernels_ms"], "0.2", "", "Kernels"),
-     (phases["h2d_ms"] + phases["d2h_ms"] + phases["memset_ms"], "0.6", "", "Copies + memset"),
-     (phases["gpu_gap_ms"], "white", "//", "Gaps")],
-    [(phases["cpu_sync_wait_ms"], "0.65", "", "CUDA synchronization"),
-     (phases["cpu_other_wall_ms"], "white", "..", "Other host time")]]
-for row, pieces in enumerate(bars):
+phases["gpu_idle_cpu_wait_ms"] = phases["cpu_sync_wait_ms"] - phases["gpu_during_cpu_wait_ms"]
+phases["gpu_idle_cpu_work_ms"] = phases["cpu_other_wall_ms"] - phases["gpu_during_cpu_other_ms"]
+copies = phases["h2d_ms"] + phases["d2h_ms"] + phases["memset_ms"]
+# Three partitions of the same window: GPU state, scheduler-thread state, and the two combined.
+rows = [
+    ("GPU", [(phases["kernels_ms"], "0.25", "", "Kernels"),
+             (copies, "#c0560b", "", f"Copies: H2D {phases['h2d_ms']:.2f}, D2H {phases['d2h_ms']:.2f}, "
+                                      f"memset {phases['memset_ms']:.2f} ms"),
+             (phases["gpu_gap_ms"], "white", "//", "GPU idle")]),
+    ("Scheduler\nCPU thread", [(phases["cpu_other_wall_ms"], "0.85", "..", "CPU work (launch, schedule)"),
+                               (phases["cpu_sync_wait_ms"], "0.6", "", "CPU waiting for GPU")]),
+    ("Overlap", [(phases["gpu_during_cpu_wait_ms"], "0.45", "", "GPU busy, CPU waiting"),
+                 (phases["gpu_during_cpu_other_ms"], "0.7", "xx", "GPU busy, CPU working (overlap)"),
+                 (phases["gpu_idle_cpu_work_ms"], "0.92", "\\\\", "GPU idle, CPU working"),
+                 (phases["gpu_idle_cpu_wait_ms"], "white", "", "Both idle or waiting")]),
+]
+fig, ax = plt.subplots(figsize=(4.9, 3.4))
+for row, (_, pieces) in enumerate(rows):
     left = 0
     for value, shade, hatch, label in pieces:
-        ax.barh(row, value, left=left, color=shade, hatch=hatch, edgecolor="black", height=0.45,
+        ax.barh(row, value, left=left, color=shade, hatch=hatch, edgecolor="black", height=0.5,
                 linewidth=0.6, label=label)
-        if value > 100:
-            ax.text(left + value / 2, row, f"{value:.1f}", ha="center", va="center",
-                    color="white" if shade == "0.2" else "black", fontsize=9,
-                    bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.5} if hatch else None)
+        if value > 60:
+            ax.text(left + value / 2, row, f"{value:.1f}", ha="center", va="center", fontsize=8,
+                    color="white" if shade in ("0.25", "0.45") else "black",
+                    bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.8} if hatch else None)
         left += value
-ax.set(yticks=[0, 1], yticklabels=["GPU", "Scheduler CPU"], xlim=(0, window),
-       xlabel=f"Time within the {window:.1f} ms window (ms)")
+    assert abs(left - window) < 0.01
+ax.set(yticks=range(len(rows)), yticklabels=[r[0] for r in rows], xlim=(0, window),
+       xlabel=f"Time in the {window:.1f} ms window (ms)")
 ax.invert_yaxis()
 ax.grid(axis="x", alpha=0.15)
-ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.38), ncol=2, frameon=False, fontsize=8)
+ax.legend(loc="upper center", bbox_to_anchor=(0.42, -0.3), ncol=2, frameon=False, fontsize=6.5)
 save(fig, "headline-phases")
 
 record = {"cpu_source": str((evidence / "cpu/summary.json").relative_to(root)),

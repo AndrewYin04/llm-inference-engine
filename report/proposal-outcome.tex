@@ -13,22 +13,22 @@ needs a tolerance chosen before testing, more prompt lengths and an
 explanation of the divergent runs.
 
 \subsection{Risks}
-Table~\ref{tab:risks} follows the proposal's risks and planned early checks.
-The saved runs establish the outcomes below, but they do not establish that
-we completed each check by its original date.
+Table~\ref{tab:risks} copies the proposal's risk table and adds what
+happened.
 \begin{table*}[t]
-\caption{Risks from the proposal, then one we did not anticipate.}
+\caption{The proposal's risk table (first three columns, copied), what
+happened, and one risk we did not anticipate.}
 \label{tab:risks}
 \footnotesize
-\begin{tabular}{@{}p{.31\textwidth}p{.09\textwidth}p{.55\textwidth}@{}}
-\toprule Risk (from the proposal) & Did it happen? & What we noticed, and what we did \\
+\begin{tabular}{@{}p{.15\textwidth}p{.17\textwidth}p{.17\textwidth}p{.06\textwidth}p{.37\textwidth}@{}}
+\toprule What could go wrong & How we would notice early & What we would do instead & Did it happen? & What we noticed, and what we did \\
 \midrule
-Numerical differences cause incorrect output. & Partly & Planned component comparisons by Sept.~29. Corrected RoPE and added FP32 comparisons, but the fixed BF16 checks and repeated answers still fail in some cases. Higher precision helped diagnose the differences without resolving them. \\
-Full-model integration leaves no time for performance work. & Partly & Planned one validated layer by Oct.~12. Integration took substantial effort. Small-model and component tests kept performance work moving, and the Nov.~28 suite measured the complete engine. \\
-The improved scheduler provides little benefit. & Partly & Planned varied arrivals and output lengths by Oct.~26. The mixed GH200 workload improved, but lighter arrivals and the laptop benefited less. Load sweeps made those limits visible. \\
-Vista GPU access is unavailable or delayed. & Yes & Planned a GPU job by Sept.~25. Development on the GTX 1650 Ti and unattended Vista jobs allowed work to continue while access was limited. Shared storage alone did not reserve a GPU. \\
-Work concentrates on one member. & Unclear & Planned weekly checks of owned work and merges. Crucial functions were pair programmed, with other blocks assigned and reviewed together. Integration records concentrate on one account, but they do not establish how the work was divided. \\
-Unanticipated model access and output variation & Yes & Model approval delayed Tu's full-model checks, so model-free fixtures came first. Later output differences led to repeated runs with fixed projection backends and scheduling controls. The cause remains open. \\
+Numerical differences cause incorrect output. & By September 29, compare each operation with saved reference results. & Use higher precision and require intermediate agreement before optimizing. & Partly & Loading the model exposed a RoPE factor that did not match the checkpoint; after the fix every operation matched PyTorch (Section~\ref{sec:precision}). Full-model BF16 scores still miss the tolerance on some steps, so we used the higher-precision fallback: an FP32 reference (Table~\ref{tab:precision}). \\
+Full-model integration leaves no time for performance work. & By October 12, require one complete model layer to pass reference tests. & Use a smaller compatible model while preserving real generation. & Partly & Integration took substantial effort, but the full 1B model generated text on Vista by the November 10 records, so we kept it. Model-free kernel tests let performance work continue meanwhile. \\
+The improved scheduler provides little benefit. & By October 26, test varied arrival and output lengths and measure GPU idle time. & Report when each scheduling method performs best instead of claiming one always wins. & Partly & The load sweeps showed smaller gains at light load and on the GTX 1650 Ti (1.13$\times$), where adding requests slows each step. We report where each policy wins (Appendix~\ref{app:results}). \\
+Vista GPU access is unavailable or delayed. & By September 25, require one successful gh-dev job that detects the H200 GPU. & Develop on another accessible CUDA GPU and reserve Vista for final measurements; ask the instructor for allocation help. & Yes & Vista GPU access was limited, so we developed on a GTX 1650 Ti laptop. Our saved Vista GPU records begin November 10, and the final measurements ran as unattended Vista jobs on November 28--30. \\
+Work concentrates on one member. & Review owned deliverables and merged changes weekly. & Reassign a bounded task and remove an optional optimization. & No & We pair programmed the main functions and reviewed each change and each member's work together, so all four members worked on every part. Commit authors mostly show whose computer we used (Section~\ref{sec:team}). \\
+\textit{(Unanticipated)} Model access and run-to-run output changes. & --- & --- & Yes & Model approval delayed Tu's full-model checks, so model-free fixtures came first. Identical runs later gave different tokens; repeated runs narrowed the cause but did not settle it (Section~\ref{sec:precision}). \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -40,8 +40,7 @@ already contain full-model inference, and the November~28 suite includes
 graphs, batched prefill and per-GPU presets. The November~30 cache-fusion
 extension remains an experiment because its component gain did not produce
 a consistent continuous-batching improvement. Paging and chunked prefill
-were deferred. These dates describe saved builds and runs rather than the
-dates when we first decided on each change.
+were deferred.
 
 The model also differed from our initial estimate. Its BF16 checkpoint is
 about 2.47\,GB rather than 1\,GB, and access requires approval under the

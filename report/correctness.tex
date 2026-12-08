@@ -10,7 +10,8 @@ orders, and BF16's 16-bit representation rounds those intermediate values.
 Therefore, the checks allow a relative and absolute error rather than
 requiring identical bits.
 
-Original and optimized kernels passed PyTorch comparisons at
+On the GH200 (job 1176854), original and optimized kernels passed PyTorch
+comparisons at
 $\mathrm{rtol}=0.02$ and $\mathrm{atol}=0.02$. Norm, RoPE, activation and
 attention cases through 300 tokens matched exactly, while 2,048-token
 attention differed by at most $2.4\times10^{-4}$. An independent scalar CPU
@@ -19,7 +20,8 @@ requests and 16--2,047 tokens. It checks the entire 1\,GiB cache for stray
 writes. Both kernels passed on the GH200 and GTX 1650 Ti.
 
 For the full model, the proposed limits were $\mathrm{rtol}=0.02$ and
-$\mathrm{atol}=0.25$ against Hugging Face BF16. Across 24 prompts with three
+$\mathrm{atol}=0.25$ against Hugging Face BF16. On the GH200 (job 1177672),
+across 24 prompts with three
 steps each, the original engine passed 59 of 72 steps and the optimized
 engine passed 54, although all chosen tokens matched. We then compared
 them with a 32-bit floating-point (FP32) reference. Table~\ref{tab:precision}
@@ -28,7 +30,7 @@ The differences are consistent with rounding and reduction order, but we
 have not established the cause of every failure. This later comparison
 helps characterize the error and does not replace the proposed criterion.
 It uses the custom projection kernel, so it also does not validate the
-cuBLASLt configuration used for headline performance.
+cuBLASLt configuration used for the main throughput results.
 
 \begin{table}[t]
 \caption{GH200 numerical comparison against Hugging Face FP32. One study
@@ -43,9 +45,15 @@ The engine tests cover slot isolation, admission during decode and all
 reference tokens into every variant, called \emph{teacher forcing}, so an
 early difference cannot change later inputs. A different selected token is
 accepted only after the full logits pass and its reference score is within
-tolerance of the maximum. The GH200 tests record these near ties rather
-than treating them as exact matches. They do not establish that unrestricted
-generation will produce the same answer.
+tolerance of the maximum. We call such a step a \emph{near tie}: the two
+tokens' BF16 scores are equal or one rounding step apart, so a different
+addition order can pick either. We added this rule after the first GH200 run
+(job 1176854), whose contract and mode tests failed on exactly such steps.
+The rerun with the rule (job 1176902) passed, with one near tie in the
+contracts and eight in the 16-mode matrix; the GTX 1650 Ti had none. The
+tests count and report each near tie. Because every variant receives the
+reference tokens, these tests do not show that free generation produces the
+same answer.
 
 \subsection{Tests and CI}
 After building, run
@@ -62,7 +70,7 @@ Appendix~\ref{app:reproduction} gives the commands.
 \subsection{Concurrency checks}
 Table~\ref{tab:checks} records the checks and their scope. The corresponding
 GTX 1650 Ti kernel checks also reported no errors. The cache-fusion
-experiment has additional reuse and stale-data checks recorded in
+experiment has additional checks recorded in
 \path{docs/report-results.md}.
 
 \begin{table}[h]
@@ -73,9 +81,9 @@ once per case. Full-model racecheck and synccheck have not been run.}
 \begin{tabular}{@{}p{.22\columnwidth}p{.17\columnwidth}p{.33\columnwidth}p{.15\columnwidth}@{}}
 \toprule Tool & Machine & Input & Result \\
 \midrule
-ThreadSanitizer & Linux laptop and Ubuntu CI & Queue and scheduler tests, five repeats & No races \\
-memcheck & Vista GH200 & Engine contracts and each kernel, job 1176902. Nov.~30 cache reuse and graph tests & 0 errors \\
-racecheck & Vista GH200 & Each kernel, job 1176902. Six fusion and four stale-tail cases & 0 errors or warnings \\
+ThreadSanitizer & GTX 1650 Ti laptop (Ubuntu) and GitHub CI & Queue and scheduler tests, five repeats each & No races \\
+memcheck & Vista GH200 & Engine contracts and each kernel, job 1176902 (\texttt{a9a1eae}). Nov.~30 cache reuse and graph tests & 0 errors \\
+racecheck & Vista GH200 & Each kernel, job 1176902. Six fusion cases; four where a reused slot still holds a longer request's old entries & 0 errors or warnings \\
 synccheck & Vista GH200 & Same kernel cases as racecheck & 0 errors \\
 \bottomrule
 \end{tabular}
