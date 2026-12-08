@@ -61,7 +61,7 @@ and then integrated and tested them as a team. As a result, a commit's author
 often identifies who recorded the change rather than everyone who worked
 on it.
 
-The history through \texttt{ab24dad} records eight pull-request merges,
+The history through \texttt{final-report} records ten pull-request merges,
 including the inference baseline in PR~1, continuous batching in PR~3 and
 the sanitizer check in PR~9. On each push and pull request, CI builds and
 tests the CPU-only targets. A second job runs the runtime contract under
@@ -69,10 +69,11 @@ ThreadSanitizer up to five times and stops if a run fails. GPU checks and
 profiling ran separately on Vista.
 
 The checkpoint presentations and \path{docs/final-report-checklist.md}
-record our milestones and remaining work. However, the retained files do
-not identify every reviewer or link every task to an issue. This limits
-what we can attribute from history alone and made the contribution tables
-harder to reconstruct.
+record our milestones and remaining work. All four of us took part in
+nearly every step, from design through debugging and measurement, and we
+contributed about equally to almost everything. Git history alone therefore
+does not show who did the work: a commit's author mostly records whose
+computer we were working on.
 
 \subsection{Retrospective}
 The executor interface let us test scheduling before model weights were
